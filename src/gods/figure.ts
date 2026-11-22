@@ -29,6 +29,17 @@ export interface Build {
   weapon: "sword" | "hammer" | "trident" | "bident" | "bolt" | "scythe" | "bow";
   blade: number;
   cape: number | null;
+  /** School clothes in place of the chiton: the tunic colour is the jumper, worn over a collared shirt. */
+  uniform?: Uniform;
+}
+
+export interface Uniform {
+  legs: number;
+  /** Trousers to the shoe, or shorts with socks to the knee. */
+  long: boolean;
+  socks: number;
+  shirt: number;
+  tie: number | null;
 }
 
 export const HERO_BUILD: Build = {
@@ -664,6 +675,9 @@ export function buildFigure(b: Build): Figure {
   const crest = mat(KIT_PAINT.bronze.crest, 0, true);
   const leather = mat(0x6b4429);
   const cloth = b.tunic === null ? null : mat(b.tunic, 0, true);
+  const u = b.body === "bone" ? undefined : b.uniform;
+  const legs = u ? mat(u.legs) : null;
+  const socks = u ? mat(u.socks) : null;
 
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -690,11 +704,19 @@ export function buildFigure(b: Build): Figure {
     } else {
       hip.add(part(taper(0.43, 0.105 * k, 0.075 * k), skin, [1, 1, 1]));
       knee.add(part(taper(0.38, 0.072 * k, 0.05 * k), skin, [1, 1, 1]));
-      // Sandal: sole, toe cap and the straps winding up the ankle.
-      knee.add(part(SPHERE, sandal, [0.065 * k, 0.03, 0.13 * k], [0, -0.43, 0.04]));
-      knee.add(part(SPHERE, skin, [0.055 * k, 0.04, 0.09 * k], [0, -0.41, 0.07]));
-      for (let i = 0; i < 3; i++) {
-        knee.add(part(TORUS, sandal, [0.058 * k, 0.058 * k, 0.6], [0, -0.38 + i * 0.07, 0], [Math.PI / 2, 0, 0]));
+      if (u) {
+        hip.add(part(taper(u.long ? 0.43 : 0.2, 0.118 * k, u.long ? 0.085 * k : 0.104 * k), legs!, [1, 1, 1]));
+        if (u.long) knee.add(part(taper(0.36, 0.083 * k, 0.064 * k), legs!, [1, 1, 1]));
+        else knee.add(part(taper(0.27, 0.066 * k, 0.056 * k), socks!, [1, 1, 1], [0, -0.1, 0]));
+        // A shoe, not a sandal: no toes showing.
+        knee.add(part(SPHERE, sandal, [0.072 * k, 0.05, 0.14 * k], [0, -0.42, 0.045]));
+      } else {
+        // Sandal: sole, toe cap and the straps winding up the ankle.
+        knee.add(part(SPHERE, sandal, [0.065 * k, 0.03, 0.13 * k], [0, -0.43, 0.04]));
+        knee.add(part(SPHERE, skin, [0.055 * k, 0.04, 0.09 * k], [0, -0.41, 0.07]));
+        for (let i = 0; i < 3; i++) {
+          knee.add(part(TORUS, sandal, [0.058 * k, 0.058 * k, 0.6], [0, -0.38 + i * 0.07, 0], [Math.PI / 2, 0, 0]));
+        }
       }
     }
     hip.add(knee);
@@ -729,7 +751,19 @@ export function buildFigure(b: Build): Figure {
       18,
     );
     body.add(part(torso, torsoMat, [k, 1, 0.72 * k]));
-    if (cloth) {
+    if (u) {
+      // The seat of the trousers, then a white collar and a tie in the jumper's V.
+      body.add(part(CYL, legs!, [0.2 * k, 0.16, 0.15 * k], [0, 0.88, 0]));
+      const shirt = mat(u.shirt);
+      body.add(part(BOX, shirt, [0.13 * k, 0.16, 0.02], [0, 1.45, 0.155 * k], [-0.25, 0, 0]));
+      body.add(part(BOX, shirt, [0.09, 0.035, 0.05], [0.05, 1.56, 0.1 * k], [0.3, 0, -0.5]));
+      body.add(part(BOX, shirt, [0.09, 0.035, 0.05], [-0.05, 1.56, 0.1 * k], [0.3, 0, 0.5]));
+      if (u.tie !== null) {
+        const tie = mat(u.tie);
+        body.add(part(BOX, tie, [0.04, 0.035, 0.03], [0, 1.53, 0.135 * k], [-0.25, 0, 0]));
+        body.add(part(BOX, tie, [0.045, 0.16, 0.02], [0, 1.43, 0.165 * k], [-0.25, 0, 0]));
+      }
+    } else if (cloth) {
       body.add(part(pleats(0.21 * k, 0.3 * k, 0.4, 14), cloth, [1, 1, 0.82], [0, 0.82, 0]));
       // A belt with a bronze buckle, and the sash over one shoulder.
       body.add(part(TORUS, leather, [0.215 * k, 0.158 * k, 0.9], [0, 1.02, 0], [Math.PI / 2, 0, 0]));
@@ -824,6 +858,11 @@ export function buildFigure(b: Build): Figure {
     } else {
       arm.add(part(taper(0.3, 0.08 * k, 0.062 * k), skin, [1, 1, 1]));
       elbow.add(part(taper(0.26, 0.06 * k, 0.045 * k), skin, [1, 1, 1]));
+      if (u && cloth) {
+        // Jumper sleeves down to the wrist.
+        arm.add(part(taper(0.3, 0.09 * k, 0.07 * k), cloth, [1, 1, 1]));
+        elbow.add(part(taper(0.22, 0.07 * k, 0.056 * k), cloth, [1, 1, 1]));
+      }
     }
     // A fist.
     elbow.add(part(SPHERE, skin, [0.055 * k, 0.065 * k, 0.06 * k], [0, -0.32, 0.01]));
