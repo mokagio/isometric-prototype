@@ -1,7 +1,7 @@
 # Games Playground
 
 A browser games prototype: TypeScript, Vite, no framework, and one runtime dependency that only Blockpocalypse uses.
-Fourteen pages, all listed as Rollup inputs in `vite.config.ts`: the games list (`index.html`, entry `home.ts`), Peaceful Plains (`game.html`, entry `main.ts`), Whispering Woods (`woods.html`, entry `woods/main.ts`), Blockpocalypse (`blockpocalypse.html`, entry `blockpocalypse/main.ts`), Amelia's Dungeon (`dungeon.html`, entry `dungeon/main.ts`), Battle of the Gods (`gods.html`, entry `gods/main.ts`), Seaside (`seaside.html`, entry `seaside/main.ts`), Turbo Karts (`race.html`, entry `race/main.ts`), a world editor for the Plains (`editor.html`), an island editor for the Woods (`woodsEditor.html`, entry `woods/editor/main.ts`), a coastline editor (`outline.html`), the dungeon builder (`dungeonEditor.html`, entry `dungeon/editor/main.ts`), the asset library (`library.html`, entry `sunnyside/catalogPage.ts`), and credits (`credits.html`).
+Fifteen pages, all listed as Rollup inputs in `vite.config.ts`: the games list (`index.html`, entry `home.ts`), Peaceful Plains (`game.html`, entry `main.ts`), Whispering Woods (`woods.html`, entry `woods/main.ts`), Blockpocalypse (`blockpocalypse.html`, entry `blockpocalypse/main.ts`), Amelia's Dungeon (`dungeon.html`, entry `dungeon/main.ts`), Battle of the Gods (`gods.html`, entry `gods/main.ts`), Seaside (`seaside.html`, entry `seaside/main.ts`), Turbo Karts (`race.html`, entry `race/main.ts`), Red vs Blue (`army.html`, entry `army/main.ts`), a world editor for the Plains (`editor.html`), an island editor for the Woods (`woodsEditor.html`, entry `woods/editor/main.ts`), a coastline editor (`outline.html`), the dungeon builder (`dungeonEditor.html`, entry `dungeon/editor/main.ts`), the asset library (`library.html`, entry `sunnyside/catalogPage.ts`), and credits (`credits.html`).
 A new game is an entry in `games.ts` plus its own page and Rollup input.
 Only Peaceful Plains is isometric: Whispering Woods is drawn straight down the screen, and shares the input, sprite, loop, and viewport plumbing but none of `iso.ts`.
 Blockpocalypse, Amelia's Dungeon, Battle of the Gods and Turbo Karts share none of it — see below.
@@ -273,6 +273,31 @@ Items are drawn by place (`drawItem`): the leader gets oil and never a rocket, t
 
 On a touch screen the kart drives itself forward once the screen has been touched, so the left thumb steers by sliding and the right is free for the brake and the item.
 Progress is under the `race:save` key; on the dev server `window.race` can start a rung, hand over an item, put the player on the last stretch, or hand the wheel to the computer for a recording.
+
+## Red vs Blue
+
+`src/army/` is a third-person capture-the-flag game in three.js, designed by the kids: one soldier on foot who can drive a jeep or tank and fly a helicopter or plane; every mission won is a promotion, and each rank past Private brings one more soldier to order about (Follow, Hold, Charge); red versus blue rather than real armies; World War II and Modern Day picked at the start as two campaigns; a map per mission; losing every heart fails the mission.
+They asked for "realistic" and then for it to look like Battle of the Gods, so it borrows that game's doll (`figure.ts`, in uniform), `toon.ts`, `batch.ts`, `follow.ts` and `bearing.ts`; nothing is vendored.
+
+It is built as an entity system, chosen by the kids as the thing to learn from this game: `ecs.ts` is the `World`, and everything in a battle is an `Entity` — an id, a team and a place, plus whichever components it has (`health`, `arms`, `brain`, `car`).
+`systems.ts` runs the battle as systems in a fixed order every tick (player, raids, brains, vehicles, spacing, bullets, flags, cleanup) and leaves `GameEvent`s behind; `main.ts` only turns the controls into a `PlayerInput`, draws the world, and reacts to the events with sound, sparks and banners.
+None of `systems.ts` touches three.js, so `army.test.ts` fights whole battles headless — that is how the raid that steals your flag and the medic tent that heals you are tested.
+A vehicle entity's `place` is its `Vehicle` itself, so moving one moves the other.
+
+Weapons and soldier roles are data, not code (`weapons.ts`): a new weapon or kind of soldier is a row in `WEAPONS` or `ROLES`, the hero's kit grows with rank through `HERO_KIT`, and a thrown weapon is aimed by solving for the arc that lands on the target.
+`brain.ts` is a state machine per soldier (`nextMind` is the only place one changes state): red guards chase whoever stole their flag, and `raidPlan` sends parties to steal yours; red carrying it home fails the mission.
+`flags.ts` is capture the flag both ways: carried, dropped where the carrier fell, sent home by a friend's touch or after `RETURN_TIME`.
+`missions.ts` is the map and collision, `vehicles.ts` the driving: every vehicle steers the way the hero walks (`steerToward`, camera-relative), which the kids asked for after the arrow keys only turned the camera, and a vehicle's armour is `SPECS.hp` drawn as metal hearts.
+Nothing waits out in the open but the boat: jeeps and tanks are in the garage east of your flag, planes and helicopters in the aircraft hangar west of it (`layout.garage`, `layout.hangar`, both a `Shed`). Inside, the action button opens the choice; ground vehicles drive out of the doors over an `APRON` that `clear()` keeps empty, and aircraft rise through the hangar's roof, which opens while `World.roof` counts down. A vehicle that was blown up takes `REFIT` seconds before you can have another.
+Every vehicle has a mark (`stats`, `vehicleName`): upgrade barrels take a kind up to `MAX_MARK`, each mark adding armour, damage and speed, and past that a `FIREABLE` one (the tank) gets a flamethrower in place of its gun. Upgrades apply at once to one you have out, and are kept in the save's `upgrades`.
+Helicopters are Modern Day only. Jumping out of anything in the air opens a parachute, and an empty plane flies on and crashes.
+Every map has the sea along its east side (`layout.sea`, `SEA` wide): your gunboat is moored at a dock by your base from the first mission, `floats` vehicles never leave the water, and a boat can only be left within `SHORE` of the beach. Red's battleship patrols off red's half from mission 2 and is a gunner like a red tank (`thinkGunner`).
+There is no medic soldier: the kids asked for a medic tent instead, the right-hand tent in your camp (`layout.medic`). Anyone blue beside it gets a heart back every `REST_TIME`, and a squad soldier down to its last heart walks back to it.
+Some buildings can be walked into (`layout.rooms`, at least `MIN_ROOMS` a map): their walls are thin `wall` rects with a doorway facing the lane, so they stop people and bullets, and each is drawn on its own (`RoomView`) so its roof lifts and its walls fade while you are inside.
+Yellow upgrade barrels (`barrel` entities with `loot`) stand at the back of every building and a couple in the open; walking into one opens it. The first holds the flamethrower and the second the rocket launcher (`lootIn`), and every weapon ever found is kept in the save's `found` and in your kit from then on. The 🎒 Supplies button beside the hearts pauses the battle to pick what is in hand.
+The flamethrower does no harm itself: its flames set whoever they touch `burning`, and `burnSystem` takes a heart a second until it goes out.
+The corner's buttons sit above the full-screen touch layer (`z-index`), or the stick's zone swallows their taps.
+On the dev server `window.army` can start a mission, teleport the hero, board a vehicle, upgrade one, send a raid and walk to the red flag; `army:save` keeps each era's wins, the weapons found and the vehicle upgrades.
 
 ## Islands
 
