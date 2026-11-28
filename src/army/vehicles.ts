@@ -1,6 +1,6 @@
 import { turnToward, wrap, yawTo } from "../gods/bearing";
 import type { Team } from "./combat";
-import { pushOut, type Layout, type VehicleKind } from "./missions";
+import { afloat, pushOut, viaBridge, type Layout, type River, type VehicleKind } from "./missions";
 
 export interface Spec {
   label: string;
@@ -35,8 +35,21 @@ export const SPECS: Record<VehicleKind, Spec> = {
   heli: { label: "Helicopter", speed: 17, stall: 0, reverse: 8, accel: 10, turn: 1.8, hp: 5, cruise: 11, radius: 2.4, rate: 0.1, damage: 1, shotSpeed: 85, splash: 0, height: 2.4, floats: false, range: 56 },
   plane: { label: "Plane", speed: 36, stall: 20, reverse: 0, accel: 9, turn: 0.95, hp: 3, cruise: 26, radius: 2.6, rate: 0.7, damage: 4, shotSpeed: 0, splash: 6, height: 1.8, floats: false, range: 0 },
   boat: { label: "Gunboat", speed: 15, stall: 0, reverse: 6, accel: 9, turn: 1.4, hp: 6, cruise: 0, radius: 2.0, rate: 0.12, damage: 1, shotSpeed: 80, splash: 0, height: 2.2, floats: true, range: 50 },
-  ship: { label: "Battleship", speed: 5, stall: 0, reverse: 3, accel: 2, turn: 0.4, hp: 16, cruise: 0, radius: 5.5, rate: 1.8, damage: 2, shotSpeed: 50, splash: 4.5, height: 7, floats: true, range: 62 },
+  ship: { label: "Warship", speed: 7, stall: 0, reverse: 3, accel: 3.5, turn: 0.4, hp: 16, cruise: 0, radius: 5.5, rate: 1.8, damage: 2, shotSpeed: 50, splash: 4.5, height: 7, floats: true, range: 62 },
+  sub: { label: "Submarine", speed: 11, stall: 0, reverse: 5, accel: 6, turn: 1.1, hp: 5, cruise: 0, radius: 2.0, rate: 1.6, damage: 5, shotSpeed: 32, splash: 4, height: 2.4, floats: true, range: 55 },
 };
+
+/** How deep a submarine runs while it is under way. */
+export const DIVE = 2.2;
+/** Seconds a submarine stays up after firing a torpedo, where anyone can see it and shoot it. */
+export const SURFACE_TIME = 2.5;
+
+/** A submarine under the water: nobody can see it or hit it. */
+export function submerged(v: Pick<Vehicle, "kind" | "y">): boolean {
+  return v.kind === "sub" && v.y < -1;
+}
+
+export type Ground = Pick<Layout, "halfW" | "halfL" | "circles" | "rects"> & { sea?: Layout["sea"]; river?: River };
 
 /** How fast a flier climbs or sinks toward where it wants to be. */
 export const CLIMB = 6;
@@ -120,7 +133,7 @@ export function flies(v: Vehicle): boolean {
  * every vehicle alike: a jeep or a tank turns with its speed, a helicopter on
  * the spot, and a plane never stops, so letting go just holds it level.
  */
-export function drive(v: Vehicle, input: { throttle: number; steer: number }, dt: number, layout: Pick<Layout, "halfW" | "halfL" | "circles" | "rects"> & { sea?: Layout["sea"] }): void {
+export function drive(v: Vehicle, input: { throttle: number; steer: number }, dt: number, layout: Ground): void {
   if (v.wreck >= 0) {
     v.wreck += dt;
     v.speed = 0;
@@ -172,18 +185,22 @@ export function drive(v: Vehicle, input: { throttle: number; steer: number }, dt
   }
 
   if (s.floats) {
-    // On the water there is nothing to hit but the shore and the open sea's edge.
+    // On the water there is nothing to hit but the shore, a bridge and the open sea's edge.
     const want = th >= 0 ? th * s.speed : th * s.reverse;
     v.speed = approach(v.speed, want, s.accel * dt);
     v.yaw = wrap(v.yaw - st * s.turn * Math.min(1, Math.abs(v.speed) / 3 + 0.3) * dt);
-    const sea = layout.sea ?? { x0: layout.halfW, x1: layout.halfW + 40 };
     const nx = v.x + Math.sin(v.yaw) * v.speed * dt;
     const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
-    const cx = Math.max(sea.x0 + s.radius, Math.min(sea.x1 - s.radius, nx));
-    const cz = Math.max(-layout.halfL - 10, Math.min(layout.halfL + 10, nz));
-    if (cx !== nx || cz !== nz) v.speed *= 0.5;
-    v.x = cx;
-    v.z = cz;
+    if (afloat(layout, nx, nz, s.radius)) {
+      v.x = nx;
+      v.z = nz;
+    } else {
+      // Run aground: slide along the bank if there is water that way, and lose way.
+      if (afloat(layout, nx, v.z, s.radius)) v.x = nx;
+      else if (afloat(layout, v.x, nz, s.radius)) v.z = nz;
+      v.speed *= 0.5;
+    }
+    if (v.kind === "sub") v.y = approach(v.y, Math.abs(v.speed) > 2 && v.cool < -SURFACE_TIME ? -DIVE : 0, 1.4 * dt);
     return;
   }
 
@@ -214,7 +231,7 @@ export function steerToward(v: Vehicle, move: { x: number; z: number }): { throt
   const off = wrap(Math.atan2(move.x, move.z) - v.yaw);
   const steer = -Math.max(-1, Math.min(1, off * 2));
   // A jeep or a plane keeps going while it turns; a tank or a helicopter swings round first.
-  const throttle = v.kind === "jeep" || v.kind === "plane" || v.kind === "boat" ? len : len * Math.max(0, Math.cos(off));
+  const throttle = v.kind === "jeep" || v.kind === "plane" || v.kind === "boat" || v.kind === "sub" ? len : len * Math.max(0, Math.cos(off));
   return { throttle, steer };
 }
 
@@ -255,7 +272,7 @@ export function thinkGunner(
   dt: number,
   foes: Array<{ x: number; z: number; y: number }>,
   home: { x: number; z: number },
-  layout: Pick<Layout, "halfW" | "halfL" | "circles" | "rects"> & { sea?: Layout["sea"] },
+  layout: Ground,
 ): { x: number; y: number; z: number } | null {
   let best: { x: number; z: number; y: number } | null = null;
   const range = SPECS[v.kind].range;
@@ -268,7 +285,8 @@ export function thinkGunner(
     }
   }
   v.manned = true;
-  const goal = best && bestD > range * 0.6 ? best : !best ? home : null;
+  const target = best && bestD > range * 0.6 ? best : !best ? home : null;
+  const goal = target && !SPECS[v.kind].floats ? viaBridge(layout.river, v, target) : target;
   let input = { throttle: 0, steer: 0 };
   if (goal && Math.hypot(goal.x - v.x, goal.z - v.z) > 3) {
     const off = wrap(yawTo(v.x, v.z, goal.x, goal.z) - v.yaw);

@@ -303,6 +303,24 @@ export function vehicleModel(kind: VehicleKind, team: Team, era: Era, mark = 1, 
     root.add(part(G.box, grey, [2.6, 1.0, 2.8], [0, 2.9, -8.5]));
     for (const s2 of [-0.45, 0.45]) root.add(part(G.cyl, steel, [0.13, 3.4, 0.13], [s2, 3.0, -10.6], [Math.PI / 2, 0, 0]));
     muzzle.position.set(0, 3.1, 11);
+  } else if (kind === "sub") {
+    // A submarine: a long rounded hull, a conning tower with a periscope, a propeller at the back.
+    const grey = mat(team === "red" ? 0x6a4a46 : 0x3e4a5a);
+    root.add(part(G.sphere, grey, [1.15, 0.95, 5.2], [0, 0.55, 0]));
+    root.add(part(G.box, grey, [0.9, 1.3, 2.2], [0, 1.6, 0.4]));
+    root.add(part(G.cyl, grey, [0.45, 1.3, 1.1], [0, 1.6, 1.5]));
+    root.add(part(G.box, dark, [2.6, 0.08, 0.7], [0, 1.9, 0.6]));
+    root.add(part(G.cyl, steel, [0.07, 1.4, 0.07], [0.2, 2.9, 0.2]));
+    root.add(part(G.cyl, steel, [0.07, 0.4, 0.07], [0.2, 3.55, 0.35], [Math.PI / 2, 0, 0]));
+    root.add(part(G.box, dark, [2.2, 0.1, 0.6], [0, 0.55, -4.4]));
+    root.add(part(G.box, dark, [0.1, 1.2, 0.6], [0, 0.55, -4.4]));
+    for (const s2 of [-1, 1]) root.add(part(G.cyl, star, [0.45, 0.02, 0.45], [s2 * 0.46, 1.7, 0.4], [0, 0, Math.PI / 2]));
+    const prop = new THREE.Group();
+    prop.position.set(0, 0.55, -5.2);
+    for (const a of [0, Math.PI / 2]) prop.add(part(G.box, steel, [1.1, 0.16, 0.06], [0, 0, 0], [0, 0, a]));
+    spinners.push({ obj: prop, axis: "z" });
+    root.add(prop);
+    muzzle.position.set(0, 0.6, 5.2);
   } else if (kind === "heli") {
     root.add(part(G.sphere, hull, [1.1, 1.05, 2.1], [0, 1.6, 0.3]));
     root.add(part(G.sphere, glass, [0.9, 0.75, 1.0], [0, 1.85, 1.55]));
@@ -381,8 +399,8 @@ export function vehicleModel(kind: VehicleKind, team: Team, era: Era, mark = 1, 
   // Its mark, as gold stripes down both sides, and a size a little bigger with each.
   if (mark > 1) {
     const gold = mat(0xf2c230);
-    const side = { jeep: 0.97, tank: 1.45, heli: 1.12, plane: 0.66, boat: 1.22, ship: 3.25 }[kind];
-    const y = { jeep: 0.9, tank: 1.15, heli: 1.4, plane: 1.7, boat: 0.6, ship: 0.8 }[kind];
+    const side = { jeep: 0.97, tank: 1.45, heli: 1.12, plane: 0.66, boat: 1.22, ship: 3.25, sub: 1.16 }[kind];
+    const y = { jeep: 0.9, tank: 1.15, heli: 1.4, plane: 1.7, boat: 0.6, ship: 0.8, sub: 0.6 }[kind];
     for (const s of [-1, 1]) for (let i = 0; i < mark; i++) root.add(part(G.box, gold, [0.04, 0.5, 0.14], [s * side, y, -0.6 + i * 0.3], [0, 0, 0]));
     root.scale.setScalar(1 + 0.06 * (mark - 1));
   }

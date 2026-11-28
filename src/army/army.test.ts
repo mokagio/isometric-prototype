@@ -5,10 +5,10 @@ import { World } from "./ecs";
 import { CAPTURE, makeFlag, RETURN_TIME, stepFlag, type Toucher } from "./flags";
 import { bodies, hangarStatus, harm, HERO_HEARTS, IDLE, inHangar, launchFromHangar, LIFT_PLANE, LOOT_REACH, REFIT, REST_TIME, setupWorld, SHORE, stepWorld, swapWeapon, type PlayerInput } from "./systems";
 import { heroPack, lootIn, redRole, ROLES, shoot, squadRole, WEAPONS } from "./weapons";
-import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MEDIC_REACH, MIN_ROOMS, missionAt, pushOut, solidAt, vehiclesFor } from "./missions";
+import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MAP_LENGTH, MAP_WIDTH, MEDIC_REACH, MIN_ROOMS, missionAt, MOORED, pushOut, solidAt, vehiclesFor, viaBridge } from "./missions";
 import { canCommand, MAX_SQUAD, promotion, rankName, squadSize } from "./ranks";
 import { decodeSave } from "./save";
-import { canBoard, damage, drive, makeVehicle, MAX_MARK, SKY_MARGIN, SPECS, stats, steerToward, thinkGunner, upgrade, vehicleName } from "./vehicles";
+import { canBoard, damage, drive, makeVehicle, MAX_MARK, SKY_MARGIN, SPECS, stats, steerToward, thinkGunner, upgrade, vehicleName, DIVE, SURFACE_TIME } from "./vehicles";
 
 const empty = { halfW: 50, halfL: 80, circles: [], rects: [] };
 const still = (): number => 0.5;
@@ -43,9 +43,9 @@ describe("missions", () => {
   });
 
   it("World War II gets no helicopter, and each mission adds a vehicle until all are open", () => {
-    expect(vehiclesFor("ww2", 0)).toEqual(["jeep", "boat"]);
-    expect(vehiclesFor("ww2", 9)).toEqual(["jeep", "tank", "plane", "boat"]);
-    expect(vehiclesFor("modern", 9)).toEqual(["jeep", "tank", "heli", "plane", "boat"]);
+    expect(vehiclesFor("ww2", 0)).toEqual(["jeep", ...MOORED]);
+    expect(vehiclesFor("ww2", 9)).toEqual(["jeep", "tank", "plane", ...MOORED]);
+    expect(vehiclesFor("modern", 9)).toEqual(["jeep", "tank", "heli", "plane", ...MOORED]);
   });
 
   it("keeps both flags clear and the middle lane open, so base to base is always drivable", () => {
@@ -347,8 +347,7 @@ describe("a whole battle, with nothing on screen", () => {
 
   it("red's battleship shells you from the sea once you come within its range", () => {
     const w = setupWorld(missionAt("ww2", 2), 0);
-    const ship = w.entities.find((e) => e.car?.kind === "ship")!;
-    expect(ship.team).toBe("red");
+    const ship = w.entities.find((e) => e.car?.kind === "ship" && e.team === "red")!;
     const hero = w.hero();
     hero.health!.hp = hero.health!.max = 999;
     Object.assign(hero.place, { x: w.layout.halfW - 2, z: ship.place.z });
@@ -499,12 +498,12 @@ describe("the aircraft hangar", () => {
     Object.assign(w.hero().place, { x: w.layout.hangar.x, z: w.layout.hangar.z + 4 });
   };
 
-  it("the hangar keeps the aircraft, the garage the jeeps and tanks, and only the boat waits out in the open", () => {
+  it("the hangar keeps the aircraft, the garage the jeeps and tanks, and only what floats waits out in the open", () => {
     const w = setupWorld(missionAt("modern", 9), 0);
     expect(w.layout.hangar.kinds).toEqual(["heli", "plane"]);
     expect(w.layout.garage.kinds).toEqual(["jeep", "tank"]);
     expect(setupWorld(missionAt("ww2", 9), 0).layout.hangar.kinds).toEqual(["plane"]);
-    expect(w.entities.filter((e) => e.car && e.team === "blue").map((e) => e.car!.kind)).toEqual(["boat"]);
+    expect(w.entities.filter((e) => e.car && e.team === "blue").map((e) => e.car!.kind)).toEqual(MOORED);
   });
 
   it("you walk in through its doors, but it has no back door", () => {
@@ -661,6 +660,121 @@ describe("save", () => {
     expect(decodeSave(JSON.stringify({ ww2: 0, modern: 0, upgrades: { tank: { mark: 3, fire: true }, jeep: { mark: 9 } } })).upgrades).toEqual({ tank: { mark: 3, fire: true } });
     expect(decodeSave("{nope")).toEqual({ ww2: 0, modern: 0, found: [], upgrades: {} });
     expect(decodeSave(JSON.stringify({ ww2: -2, modern: 1.5 }))).toEqual({ ww2: 0, modern: 0, found: [], upgrades: {} });
+  });
+});
+
+describe("the battlefield", () => {
+  it("is MAP_WIDTH across and at least MAP_LENGTH long, growing with every mission", () => {
+    const first = missionAt("ww2", 0);
+    expect(first.width).toBe(MAP_WIDTH);
+    expect(first.length).toBe(MAP_LENGTH);
+    expect(missionAt("ww2", 5).length).toBeGreaterThan(first.length);
+  });
+
+  it("a bigger field gets more trees, so it is no emptier", () => {
+    const trees = (n: number): number => {
+      const l = layoutMission(missionAt("ww2", n));
+      return l.circles.filter((c) => c.kind === "tree").length / (l.halfW * l.halfL);
+    };
+    // Mission 4 is Snowy Forest and 10 is Snowy Forest 2, on a longer map.
+    expect(trees(9)).toBeGreaterThan(trees(3) * 0.8);
+  });
+});
+
+describe("the river", () => {
+  const run = (w: ReturnType<typeof setupWorld>, seconds: number, input: PlayerInput = IDLE): void => {
+    for (let t = 0; t < seconds; t += 1 / 30) stepWorld(w, 1 / 30, input, still);
+  };
+  const north = { ...IDLE, move: { x: 0, z: -1 } };
+
+  it("can only be walked across on a bridge", () => {
+    const w = setupWorld(missionAt("ww2", 0), 0);
+    const r = w.layout.river;
+    const hero = w.hero();
+    hero.health!.hp = hero.health!.max = 999;
+    Object.assign(hero.place, { x: 30, z: r.z + r.half + 10 });
+    run(w, 12, north);
+    expect(hero.place.z).toBeGreaterThan(r.z + r.half);
+    Object.assign(hero.place, { x: 0, z: r.z + r.half + 10 });
+    run(w, 12, north);
+    expect(hero.place.z).toBeLessThan(r.z - r.half);
+  });
+
+  it("sends anyone on the far bank to a bridge first", () => {
+    const r = layoutMission(missionAt("ww2", 0)).river;
+    const via = viaBridge(r, { x: 40, z: r.z - r.half - 20 }, { x: 40, z: r.z + r.half + 20 });
+    expect(r.bridges.some((b) => Math.abs(via.x - b.x) < b.half)).toBe(true);
+    expect(viaBridge(r, { x: 40, z: 50 }, { x: 10, z: 80 })).toEqual({ x: 10, z: 80 });
+  });
+
+  it("is no barrier to a red raid, which crosses by a bridge to your flag", () => {
+    const w = setupWorld(missionAt("ww2", 0), 0);
+    const r = w.layout.river;
+    const hero = w.hero();
+    hero.health!.hp = hero.health!.max = 999;
+    sendRaid(w, 3);
+    let crossed = false;
+    for (let t = 0; t < 120 && !crossed; t += 1 / 30) {
+      stepWorld(w, 1 / 30, IDLE, still);
+      crossed = w.entities.some((e) => e.brain?.mind === "raid" && e.place.z > r.z + r.half + 5);
+    }
+    expect(crossed).toBe(true);
+  });
+
+  it("can be sailed up from the sea, but not past a bridge", () => {
+    const l = layoutMission(missionAt("ww2", 0));
+    const r = l.river;
+    const boat = makeVehicle(1, "boat", "blue", l.sea.x0 + 4, r.z, -Math.PI / 2);
+    boat.manned = true;
+    for (let i = 0; i < 30 * 30; i++) drive(boat, { throttle: 1, steer: 0 }, 1 / 30, l);
+    expect(boat.x).toBeLessThan(l.sea.x0);
+    expect(Math.abs(boat.z - r.z)).toBeLessThan(r.half);
+    const nearest = Math.max(...r.bridges.map((b) => b.x));
+    expect(boat.x).toBeGreaterThan(nearest);
+  });
+
+  it("lets you step off a boat by the riverbank", () => {
+    const w = setupWorld(missionAt("ww2", 0), 0);
+    const r = w.layout.river;
+    const boat = w.entities.find((e) => e.car?.kind === "boat")!;
+    const hero = w.hero();
+    Object.assign(boat.place, { x: 40, z: r.z + r.half - 2.5 });
+    hero.riding = boat;
+    boat.car!.manned = true;
+    run(w, 0.1, { ...IDLE, act: true });
+    expect(hero.riding).toBeNull();
+    expect(Math.abs(hero.place.z - r.z)).toBeGreaterThanOrEqual(r.half);
+  });
+});
+
+describe("submarines", () => {
+  const run = (w: ReturnType<typeof setupWorld>, seconds: number, input: PlayerInput = IDLE): void => {
+    for (let t = 0; t < seconds; t += 1 / 30) stepWorld(w, 1 / 30, input, still);
+  };
+
+  it("dive out of sight under way, and come up when they fire", () => {
+    const w = setupWorld(missionAt("ww2", 0), 0);
+    const sub = w.entities.find((e) => e.car?.kind === "sub")!;
+    const hero = w.hero();
+    hero.riding = sub;
+    sub.car!.manned = true;
+    const out = { ...IDLE, move: { x: 0, z: -1 } };
+    run(w, 1, out);
+    expect(bodies(w).some((b) => b.e === sub)).toBe(true);
+    run(w, SURFACE_TIME + DIVE + 1, out);
+    expect(sub.car!.y).toBeLessThan(-1);
+    expect(bodies(w).some((b) => b.e === sub)).toBe(false);
+    run(w, 1 / 30, { ...out, firing: true });
+    run(w, 1.5, out);
+    expect(sub.car!.y).toBeGreaterThan(-1);
+    expect(bodies(w).some((b) => b.e === sub)).toBe(true);
+  });
+
+  it("red puts more warships and submarines to sea on harder missions", () => {
+    expect(missionAt("ww2", 1).redSubs).toBe(0);
+    expect(missionAt("ww2", 8).redShips).toBeGreaterThan(missionAt("ww2", 1).redShips);
+    const w = setupWorld(missionAt("ww2", 8), 0);
+    expect(w.entities.filter((e) => e.car?.kind === "sub" && e.team === "red").length).toBe(missionAt("ww2", 8).redSubs);
   });
 });
 

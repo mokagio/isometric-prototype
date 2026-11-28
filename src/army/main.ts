@@ -443,7 +443,7 @@ function update(dt: number): void {
     if (hero.riding) {
       const k = hero.riding.car!.kind;
       camYaw = hero.riding.place.yaw;
-      hud.banner(vehicleName(hero.riding.car!), k === "plane" || k === "heli" ? "The roof is opening — up you go!" : k === "boat" ? "Sneak up on the red base from the sea" : "Drive out of the garage doors", 1.8);
+      hud.banner(vehicleName(hero.riding.car!), k === "plane" || k === "heli" ? "The roof is opening — up you go!" : k === "boat" ? "Sneak up on the red base from the sea" : k === "ship" ? "Shell the red base from the sea" : k === "sub" ? "Keep moving to stay under — firing brings you up" : "Drive out of the garage doors", 1.8);
     } else if (hero.place.y > 0) hud.banner("Parachute!", "Steer down to the ground", 1.6);
   }
   for (const ev of w.events) react(ev);
@@ -700,7 +700,7 @@ function draw(dt: number): void {
                 ? "Hurt! Go back to the medic tent ✚ by your flag"
                 : "Capture the red flag at the far end",
   );
-  controls.fireLabel(ride ? (ride.kind === "plane" ? "Bomb" : ride.kind === "tank" ? "Cannon" : "Fire") : spec.heals ? "Heal" : spec.lob ? "Throw" : "Fire");
+  controls.fireLabel(ride ? (ride.kind === "plane" ? "Bomb" : ride.kind === "tank" ? "Cannon" : ride.kind === "sub" ? "Torpedo" : "Fire") : spec.heals ? "Heal" : spec.lob ? "Throw" : "Fire");
   const ammo = slot.ammo === null ? "" : ` ×${slot.ammo}`;
   controls.weapon(ride || arms.pack.length < 2 ? null : `${spec.icon} ${spec.name}${ammo}`);
   const near = hero.riding ? null : nearestRide(w);
@@ -708,7 +708,9 @@ function draw(dt: number): void {
     ? hero.riding!.launch
       ? null
       : !canLeave(w, hero.riding!)
-        ? "Sail to the beach to get out"
+        ? ride.y < -0.5
+          ? "Stop to come up"
+          : "Sail to the beach to get out"
       : ride.y > 2
         ? "Jump out"
         : `Get out of the ${SPECS[ride.kind].label.toLowerCase()}`
@@ -732,8 +734,8 @@ function draw(dt: number): void {
     camera.position.set(w.layout.blue.x + Math.sin(a) * 30, 22, w.layout.blue.z + 28 + Math.cos(a) * 6);
     camLook.set(0, 0, w.layout.blue.z - 40);
   } else if (ride) {
-    const back = { jeep: 8.5, tank: 11, heli: 14, plane: 19, boat: 10, ship: 26 }[ride.kind];
-    const up = { jeep: 3.6, tank: 5.2, heli: 5.5, plane: 5.5, boat: 4.5, ship: 12 }[ride.kind];
+    const back = { jeep: 8.5, tank: 11, heli: 14, plane: 19, boat: 10, ship: 26, sub: 12 }[ride.kind];
+    const up = { jeep: 3.6, tank: 5.2, heli: 5.5, plane: 5.5, boat: 4.5, ship: 12, sub: 5 }[ride.kind];
     camera.position.set(ride.x - fx * back, Math.max(0.6, ride.y + up), ride.z - fz * back);
     camLook.set(ride.x + fx * 6, ride.y + 1.5, ride.z + fz * 6);
   } else {

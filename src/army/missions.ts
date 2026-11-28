@@ -9,7 +9,7 @@
 
 export type Era = "ww2" | "modern";
 export type Theme = "fields" | "beach" | "town" | "snow" | "desert" | "forest";
-export type VehicleKind = "jeep" | "tank" | "heli" | "plane" | "boat" | "ship";
+export type VehicleKind = "jeep" | "tank" | "heli" | "plane" | "boat" | "ship" | "sub";
 
 export const ERAS: Era[] = ["ww2", "modern"];
 export const ERA_NAMES: Record<Era, string> = { ww2: "World War II", modern: "Modern Day" };
@@ -33,6 +33,10 @@ const CAMPAIGN: Record<Era, Array<{ theme: Theme; name: string }>> = {
   ],
 };
 
+/** The battlefield's size in metres: across, and from base to base on the first mission. */
+export const MAP_WIDTH = 200;
+export const MAP_LENGTH = 320;
+
 export interface Mission {
   era: Era;
   /** How many missions of this era came before it. */
@@ -46,18 +50,23 @@ export interface Mission {
   redTanks: number;
   /** Red's battleships out at sea. */
   redShips: number;
+  /** Red's submarines. */
+  redSubs: number;
   vehicles: VehicleKind[];
 }
 
 /**
  * Helicopters were not flying in the Second World War, so that era goes
- * without. The gunboat is at the dock from the very first mission, since
- * every map has the sea.
+ * without. The gunboat, the warship and the submarine are at the docks from
+ * the very first mission, since every map has the sea.
  */
 export function vehiclesFor(era: Era, n: number): VehicleKind[] {
   const all: VehicleKind[] = era === "ww2" ? ["jeep", "tank", "plane"] : ["jeep", "tank", "heli", "plane"];
-  return [...all.slice(0, Math.min(all.length, n + 1)), "boat"];
+  return [...all.slice(0, Math.min(all.length, n + 1)), ...MOORED];
 }
+
+/** What waits at the docks rather than in the hangar or the garage. */
+export const MOORED: VehicleKind[] = ["boat", "ship", "sub"];
 
 export function missionAt(era: Era, n: number): Mission {
   const list = CAMPAIGN[era];
@@ -69,11 +78,12 @@ export function missionAt(era: Era, n: number): Mission {
     name: round === 0 ? step.name : `${step.name} ${round + 1}`,
     theme: step.theme,
     seed: hash(`${era}:${n}`),
-    width: 96,
-    length: 150 + Math.min(n, 8) * 8,
+    width: MAP_WIDTH,
+    length: MAP_LENGTH + Math.min(n, 8) * 12,
     guards: Math.min(26, 6 + n * 2),
     redTanks: n < 2 ? 0 : Math.min(3, Math.floor(n / 2)),
-    redShips: n < 1 ? 0 : 1,
+    redShips: n < 1 ? 0 : Math.min(3, 1 + Math.floor(n / 3)),
+    redSubs: n < 2 ? 0 : Math.min(2, Math.floor(n / 4) + 1),
     vehicles: vehiclesFor(era, n),
   };
 }
@@ -97,7 +107,8 @@ export interface Rect {
   w: number;
   d: number;
   h: number;
-  kind: "house" | "sandbag" | "crate" | "wall";
+  /** Water is never solid to a bullet: it only keeps people and cars out. */
+  kind: "house" | "sandbag" | "crate" | "wall" | "water";
 }
 
 /**
@@ -133,10 +144,12 @@ export interface Layout {
   guards: Spot[];
   redTanks: Spot[];
   redShips: Spot[];
+  redSubs: Spot[];
   vehicles: Array<Spot & { kind: VehicleKind }>;
   start: Spot;
   /** The sea along the east side: ships sail where x is between these. */
   sea: { x0: number; x1: number };
+  river: River;
   /** Your camp's medic tent: stand beside it to heal. */
   medic: { x: number; z: number };
   rooms: Room[];
@@ -166,6 +179,19 @@ export interface Shed {
   kinds: VehicleKind[];
 }
 
+/**
+ * The river runs across the middle of the map from the west edge into the
+ * sea. It is `water` rects with gaps where the bridges are, so people and
+ * cars cross only on a bridge, and boats cannot get past one.
+ */
+export interface River {
+  z: number;
+  /** Half its width. */
+  half: number;
+  bridges: Array<{ x: number; half: number }>;
+}
+
+export const RIVER_HALF = 12;
 export const HANGAR = { w: 20, d: 16, h: 9, door: 12 };
 /** In front of the hangar doors stays clear this far, so a tank can always drive out. */
 export const APRON = 30;
@@ -187,6 +213,8 @@ export const BASE_CLEAR = 15;
 export const BAG_RING = 10;
 /** A lane up the middle stays open, so a jeep or a tank can always drive from base to base. */
 export const LANE = 6;
+/** Half a bridge's width: the one on the middle lane is wider than the lane, so base to base is still one straight drive. */
+export const BRIDGE_HALF = LANE + 2;
 
 export function layoutMission(m: Mission): Layout {
   const rnd = rng(m.seed);
@@ -203,18 +231,23 @@ export function layoutMission(m: Mission): Layout {
     tank: { x: -16, z: blue.z - 2 },
     heli: { x: 26, z: blue.z + 4 },
     plane: { x: -30, z: blue.z + 6 },
-    // Moored at the dock, close enough to the beach to climb aboard.
+    // Moored at the docks, close enough to the beach to climb aboard.
     boat: { x: halfW + 4, z: blue.z - 4 },
-    ship: { x: halfW + SEA / 2, z: 0 },
+    ship: { x: halfW + 6, z: blue.z - 30 },
+    sub: { x: halfW + 3.5, z: blue.z + 8 },
   };
-  // Only the boat is parked out in the open; everything else is in the hangar.
-  for (const kind of m.vehicles) if (kind === "boat") vehicles.push({ kind, ...parking[kind], yaw: Math.PI });
+  // Only what floats waits out in the open; everything else is in the hangar or the garage.
+  for (const kind of m.vehicles) if (MOORED.includes(kind)) vehicles.push({ kind, ...parking[kind], yaw: Math.PI });
+  const river: River = { z: 0, half: RIVER_HALF, bridges: [{ x: -halfW * 0.5, half: 6 }, { x: 0, half: BRIDGE_HALF }] };
   const hangar: Shed = { name: "hangar", x: -26, z: blue.z + 1, ...HANGAR, kinds: m.era === "ww2" ? ["plane"] : ["heli", "plane"] };
   const garage: Shed = { name: "garage", x: 27, z: blue.z + 1, ...HANGAR, kinds: ["jeep", "tank"] };
   const sheds = [hangar, garage];
 
   const clear = (x: number, z: number, r: number): boolean => {
     if (Math.abs(x) < LANE + r) return false;
+    // Nothing on the river's banks, and both ends of every bridge stay open.
+    if (Math.abs(z - river.z) < river.half + r + 3) return false;
+    for (const b of river.bridges) if (Math.abs(x - b.x) < b.half + r + 2 && Math.abs(z - river.z) < river.half + r + 14) return false;
     if (Math.hypot(x - blue.x, z - blue.z) < BASE_CLEAR + r) return false;
     if (Math.hypot(x - red.x, z - red.z) < BASE_CLEAR + r) return false;
     // Every vehicle gets a clear run north out of its parking spot, and the plane a whole runway.
@@ -228,6 +261,14 @@ export function layoutMission(m: Mission): Layout {
     for (const h of sheds) if (Math.abs(x - h.x) < h.w / 2 + r + 3 && z < h.z + h.d / 2 + r + 3 && z > h.z - h.d / 2 - APRON - r) return false;
     return Math.abs(x) < halfW - r - 2 && Math.abs(z) < halfL - r - 2;
   };
+
+  // The river, in pieces between the bridges, from the west edge to the sea.
+  let from = -halfW - 2;
+  for (const b of [...river.bridges].sort((a, c) => a.x - c.x)) {
+    rects.push({ x: (from + b.x - b.half) / 2, z: river.z, w: b.x - b.half - from, d: river.half * 2, h: 0, kind: "water" });
+    from = b.x + b.half;
+  }
+  rects.push({ x: (from + halfW + 2) / 2, z: river.z, w: halfW + 2 - from, d: river.half * 2, h: 0, kind: "water" });
 
   // Sandbags round both flags, open toward the field so you can run in.
   for (const base of [blue, red]) {
@@ -292,8 +333,10 @@ export function layoutMission(m: Mission): Layout {
     const z = (rnd() * 2 - 1) * (halfL - 40);
     if (clear(x, z, 5)) addRoom(x, z, 8, 7, 4.2);
   }
-  scatter(theme.trees, 1.1, 7, "tree");
-  scatter(theme.rocks, 1.6, 2.2, "rock");
+  // The theme's counts are for a 96 by 150 field; a bigger one gets more, so it is no emptier.
+  const area = (m.width * m.length) / (96 * 150);
+  scatter(Math.round(theme.trees * area), 1.1, 7, "tree");
+  scatter(Math.round(theme.rocks * area), 1.6, 2.2, "rock");
   // A barrel in the back of every building, and two out in the open.
   const barrels: Layout["barrels"] = rooms.map((r) => ({ x: r.x - r.door * (r.w / 2 - 1.4), z: r.z }));
   for (let tries = 0, placed = 0; placed < 2 && tries < 100; tries++) {
@@ -305,7 +348,7 @@ export function layoutMission(m: Mission): Layout {
   }
 
   // Crates for cover, a few to a field.
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < Math.round(10 * area); i++) {
     const x = (rnd() * 2 - 1) * (halfW - 6);
     const z = (rnd() * 2 - 1) * (halfL - 30);
     if (clear(x, z, 1.5)) rects.push({ x, z, w: 1.8, d: 1.8, h: 1.4, kind: "crate" });
@@ -346,9 +389,11 @@ export function layoutMission(m: Mission): Layout {
     redTanks.push(walkable({ x: side * (14 + i * 4), z: red.z + 22 + i * 10, yaw: 0 }));
   }
 
-  // Red's battleship lies off the coast on red's half of the map.
+  // Red's battleships lie off the coast on red's half of the map, its submarines further out.
   const redShips: Spot[] = [];
-  for (let i = 0; i < m.redShips; i++) redShips.push({ x: halfW + SEA / 2, z: red.z + 30 + i * 30, yaw: Math.PI });
+  for (let i = 0; i < m.redShips; i++) redShips.push({ x: halfW + SEA / 2, z: red.z + 30 + i * 35, yaw: Math.PI });
+  const redSubs: Spot[] = [];
+  for (let i = 0; i < m.redSubs; i++) redSubs.push({ x: halfW + SEA * 0.8, z: red.z + 50 + i * 40, yaw: Math.PI });
 
   const layout: Layout = {
     mission: m,
@@ -361,9 +406,11 @@ export function layoutMission(m: Mission): Layout {
     guards,
     redTanks,
     redShips,
+    redSubs,
     vehicles,
     start: { x: blue.x, z: blue.z + 3, yaw: Math.PI },
     sea: { x0: halfW, x1: halfW + SEA },
+    river,
     medic,
     rooms,
     barrels,
@@ -438,6 +485,38 @@ export function clearShot(l: Pick<Layout, "circles" | "rects">, ax: number, az: 
     if (solidAt(l, ax + (bx - ax) * t, az + (bz - az) * t, y)) return false;
   }
   return true;
+}
+
+/**
+ * Where to head for on the way to `goal`: straight there on the same bank,
+ * otherwise to the nearer end of the nearest bridge, then across it.
+ */
+export function viaBridge(river: River | undefined, from: { x: number; z: number }, goal: { x: number; z: number }): { x: number; z: number } {
+  if (!river) return goal;
+  const side = (z: number): number => (z < river.z - river.half ? -1 : z > river.z + river.half ? 1 : 0);
+  const a = side(from.z);
+  const b = side(goal.z);
+  if (a === b || b === 0) return goal;
+  const bridge = river.bridges.reduce((best, c) => (Math.abs(c.x - from.x) + Math.abs(c.x - goal.x) < Math.abs(best.x - from.x) + Math.abs(best.x - goal.x) ? c : best));
+  const lane = Math.max(bridge.x - bridge.half + 1.5, Math.min(bridge.x + bridge.half - 1.5, from.x));
+  // In the river's band already (so on the bridge): carry on across.
+  if (a === 0) return { x: lane, z: river.z + b * (river.half + 3) };
+  const end = { x: lane, z: river.z + a * (river.half + 2) };
+  return Math.abs(from.x - lane) < 1 && Math.abs(from.z - end.z) < 2 ? { x: lane, z: river.z - a * (river.half + 3) } : end;
+}
+
+/** Whether a vessel of radius `r` fits on the water here: the sea, or the river short of any bridge. */
+export function afloat(l: Pick<Layout, "halfW" | "halfL"> & { sea?: Layout["sea"]; river?: River }, x: number, z: number, r: number): boolean {
+  const sea = l.sea ?? { x0: l.halfW, x1: l.halfW + SEA };
+  if (x >= sea.x0 + r && x <= sea.x1 - r && Math.abs(z) <= l.halfL + 10) return true;
+  const river = l.river;
+  if (!river || Math.abs(z - river.z) > river.half - r || x < -l.halfW + r || x > sea.x0 + r) return false;
+  return river.bridges.every((b) => Math.abs(x - b.x) >= b.half + r);
+}
+
+/** How far a vessel's side is from the nearest beach or riverbank. */
+export function toShore(l: Pick<Layout, "sea" | "river">, x: number, z: number): number {
+  return x > l.sea.x0 ? x - l.sea.x0 : l.river.half - Math.abs(z - l.river.z);
 }
 
 // ---------------------------------------------------------------------------

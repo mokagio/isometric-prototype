@@ -76,6 +76,8 @@ export const LOOT: Loot[] = [
   { upgrade: "heli" },
   { upgrade: "boat" },
   { upgrade: "tank" },
+  { upgrade: "ship" },
+  { upgrade: "sub" },
 ];
 
 export function lootIn(barrel: number, rnd: () => number): Loot {

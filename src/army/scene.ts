@@ -59,17 +59,34 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
   const rnd = rng(l.mission.seed ^ 0x5eed);
   const root = new THREE.Group();
 
-  // The ground: the field itself, and a wide skirt round it so the horizon is never the edge of the world.
-  const groundGeo = new THREE.PlaneGeometry(l.halfW * 2, l.halfL * 2).rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, toon(look.ground));
-  ground.receiveShadow = true;
-  root.add(ground);
-  // On an island the skirt is the sea floor; elsewhere it stops at the coast, where the sea begins.
-  const skirt = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), toon(look.beyond));
-  skirt.position.y = look.water ? -0.6 : -0.02;
-  if (!look.water) skirt.position.x = l.sea.x0 + 1 - 700;
-  skirt.receiveShadow = !look.water;
-  root.add(skirt);
+  // The ground: the field itself either side of the river, and a wide skirt round it so the horizon is never the edge of the world.
+  const river = l.river;
+  const north = river.z - river.half + l.halfL;
+  const south = l.halfL - (river.z + river.half);
+  for (const [d, z] of [[north, -l.halfL + north / 2], [south, l.halfL - south / 2]] as const) {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(l.halfW * 2, d).rotateX(-Math.PI / 2), toon(look.ground));
+    ground.position.z = z;
+    ground.receiveShadow = true;
+    root.add(ground);
+  }
+  // On an island the skirt is the sea floor; elsewhere it stops at the coast, where the sea begins, and leaves a gap for the river.
+  if (look.water) {
+    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), toon(look.beyond));
+    skirt.position.y = -2.3;
+    root.add(skirt);
+  } else {
+    for (const side of [-1, 1]) {
+      const skirt = new THREE.Mesh(new THREE.PlaneGeometry(1400, 700).rotateX(-Math.PI / 2), toon(look.beyond));
+      skirt.position.set(l.sea.x0 + 1 - 700, -0.02, river.z + side * (river.half + 350));
+      skirt.receiveShadow = true;
+      root.add(skirt);
+    }
+  }
+  // The river's bed, and sand shelving down into it from both banks, out past the west edge as far as you can see.
+  const bed = new THREE.Mesh(new THREE.PlaneGeometry(700, river.half * 2).rotateX(-Math.PI / 2), toon(0x2a5a6a));
+  bed.position.set(l.sea.x0 + 1 - 350, -2.2, river.z);
+  root.add(bed);
+  for (const side of [-1, 1]) b.add(G.box, SAND, { x: l.sea.x0 + 1 - 350, y: -1.25, z: river.z + side * (river.half - 2.1) }, { x: -side * 0.35 }, { x: 700, y: 1, z: 4.4 });
   let water: THREE.Mesh | null = null;
   if (look.water) {
     // An island: the sand slopes down into the sea on every side.
@@ -86,7 +103,7 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
       bank.receiveShadow = true;
       root.add(bank);
     }
-    water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), toon(0x3aa0c8, { transparent: true, opacity: 0.85 }));
+    water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), toon(0x3aa0c8, { transparent: true, opacity: 0.8 }));
     water.position.y = -0.35;
     root.add(water);
   } else {
@@ -94,7 +111,8 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
     for (const [w, d, x, z] of [
       [l.halfW * 2 + 4, 2, 0, l.halfL + 1],
       [l.halfW * 2 + 4, 2, 0, -l.halfL - 1],
-      [2, l.halfL * 2, -l.halfW - 1, 0],
+      [2, north, -l.halfW - 1, -l.halfL + north / 2],
+      [2, south, -l.halfW - 1, l.halfL - south / 2],
     ] as const) {
       b.add(G.box, look.beyond, { x, y: 0.3, z }, {}, { x: w, y: 0.6, z: d });
     }
@@ -104,7 +122,7 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
       const r = 1 + rnd() * 0.35;
       const x = Math.sin(a) * (l.halfW + 20) * r * 1.3;
       const z = Math.cos(a) * (l.halfL + 20) * r;
-      if ((Math.abs(x) < l.halfW + 6 && Math.abs(z) < l.halfL + 6) || x > l.halfW - 4) continue;
+      if ((Math.abs(x) < l.halfW + 6 && Math.abs(z) < l.halfL + 6) || x > l.halfW - 4 || Math.abs(z - river.z) < river.half + 4) continue;
       tree(b, look, x, z, 1.6 + rnd(), rnd);
     }
     // The sea along the east side: a beach, the sand shelving into the water, and the water itself.
@@ -112,19 +130,39 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
     sea.position.set(l.sea.x0 + 350, -0.35, 0);
     root.add(sea);
     water = sea;
+    // The river is part of the same water, so it rises and falls with the sea.
+    const stream = new THREE.Mesh(new THREE.PlaneGeometry(700, river.half * 2).rotateX(-Math.PI / 2), sea.material);
+    stream.position.set(-350 - 349, 0, river.z);
+    sea.add(stream);
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(700, 1400).rotateX(-Math.PI / 2), toon(0x2a5a6a));
     bed.position.set(l.sea.x0 + 350, -2.2, 0);
     root.add(bed);
-    b.add(G.box, SAND, { x: l.sea.x0 - 3, y: 0.012, z: 0 }, {}, { x: 6, y: 0.02, z: l.halfL * 2 + 60 });
-    b.add(G.box, SAND, { x: l.sea.x0 + 3, y: -1.0, z: 0 }, { z: -0.3 }, { x: 7, y: 1, z: l.halfL * 2 + 60 });
+    for (const side of [-1, 1]) {
+      const len = l.halfL + 30 - river.half;
+      const z = river.z + side * (river.half + len / 2);
+      b.add(G.box, SAND, { x: l.sea.x0 - 3, y: 0.012, z }, {}, { x: 6, y: 0.02, z: len });
+      b.add(G.box, SAND, { x: l.sea.x0 + 3, y: -1.0, z }, { z: -0.3 }, { x: 7, y: 1, z: len });
+    }
   }
 
-  // The dock your gunboat is moored at.
+  // The docks the gunboat, the warship and the submarine are moored at, each a jetty alongside.
   for (const v of l.vehicles) {
-    if (v.kind !== "boat") continue;
-    const z = v.z - 3.4;
-    b.add(G.box, 0x8a6a42, { x: l.sea.x0 + 3, y: 0.3, z }, {}, { x: 9, y: 0.16, z: 2 });
-    for (let i = 0; i < 4; i++) for (const side of [-0.9, 0.9]) b.add(G.cyl, 0x5a4228, { x: l.sea.x0 + i * 2.6, y: -0.4, z: z + side }, {}, { x: 0.14, y: 1.6, z: 0.14 });
+    const size = { boat: 3.4, ship: 13.5, sub: 6.8 }[v.kind as "boat"];
+    if (!size) continue;
+    const z = v.z - size;
+    const len = v.x - l.sea.x0 + 6;
+    b.add(G.box, 0x8a6a42, { x: l.sea.x0 - 1.5 + len / 2, y: 0.3, z }, {}, { x: len, y: 0.16, z: 2 });
+    for (let i = 0; i * 2.6 < len; i++) for (const side of [-0.9, 0.9]) b.add(G.cyl, 0x5a4228, { x: l.sea.x0 + i * 2.6, y: -0.4, z: z + side }, {}, { x: 0.14, y: 1.6, z: 0.14 });
+  }
+
+  // The bridges over the river: a stone deck on piers, with a low wall along each side.
+  for (const br of river.bridges) {
+    const span = river.half * 2 + 3;
+    b.add(G.box, 0xa49a88, { x: br.x, y: -0.2, z: river.z }, {}, { x: br.half * 2, y: 0.5, z: span });
+    for (const side of [-1, 1]) {
+      b.add(G.box, 0x8a8070, { x: br.x + side * (br.half - 0.3), y: 0.4, z: river.z }, {}, { x: 0.6, y: 0.8, z: span });
+      for (const pz of [-0.5, 0, 0.5]) b.add(G.cyl, 0x7a7262, { x: br.x + side * (br.half - 1.2), y: -1.3, z: river.z + pz * river.half }, {}, { x: 0.9, y: 2.2, z: 0.9 });
+    }
   }
 
   // A dirt track up the middle, base to base.

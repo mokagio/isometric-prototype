@@ -3,9 +3,9 @@ import { aimed, raidPlan, sendRaid, think } from "./brain";
 import { blast, drop, pickTarget, stepBullets, type Impact, type Target, type Team } from "./combat";
 import { alive, World, type Entity, type Order } from "./ecs";
 import { makeFlag, stepFlag, type Toucher } from "./flags";
-import { layoutMission, MEDIC_REACH, pushOut, rng, type Mission, type Shed, type VehicleKind } from "./missions";
+import { layoutMission, MEDIC_REACH, pushOut, rng, toShore, viaBridge, type Mission, type Shed, type VehicleKind } from "./missions";
 import { squadSize } from "./ranks";
-import { aimTurret, canBoard, damage, drive, flies, makeVehicle, SPECS, stats, steerToward, thinkGunner, upgrade, type Upgrades } from "./vehicles";
+import { aimTurret, canBoard, damage, drive, flies, makeVehicle, SPECS, stats, steerToward, submerged, thinkGunner, upgrade, type Upgrades } from "./vehicles";
 import { heroPack, lootIn, redRole, roleWeapon, ROLES, shoot, squadRole, WEAPONS, type RoleId, type WeaponId, type WeaponSpec } from "./weapons";
 
 /**
@@ -20,7 +20,7 @@ export const HERO_SPEED = 6.5;
 export const HURT_TIME = 0.55;
 /** Standing by the medic tent heals a heart every this many seconds. */
 export const REST_TIME = 2.2;
-/** How close to the beach a boat must be to step off it. */
+/** How close to the beach or a riverbank a gunboat must be to step off it; anything bigger, as close as its own size lets it. */
 export const SHORE = 7;
 /** How wide auto-aim looks either side of where the camera points. */
 export const AIM_ARC = 0.9;
@@ -84,6 +84,7 @@ export function setupWorld(m: Mission, wins: number, found: WeaponId[] = [], upg
   for (const v of layout.vehicles) vehicle(w, "blue", v.kind, v.x, v.z, v.yaw);
   for (const t of layout.redTanks) vehicle(w, "red", "tank", t.x, t.z, t.yaw);
   for (const t of layout.redShips) vehicle(w, "red", "ship", t.x, t.z, t.yaw);
+  for (const t of layout.redSubs) vehicle(w, "red", "sub", t.x, t.z, t.yaw);
   const luck = rng(m.seed ^ 0xba55e1);
   layout.barrels.forEach((b, i) => w.add({ team: "blue", kind: "barrel", place: { x: b.x, y: 0, z: b.z, yaw: 0 }, moving: false, loot: lootIn(i, luck) }));
   w.nextRaid = raidPlan(m.n).first;
@@ -315,11 +316,17 @@ export function launchFromHangar(w: World, kind: VehicleKind): Entity | null {
   return car;
 }
 
-/** A boat can only be left beside the beach; anything else, anywhere (a long way down means a parachute). */
+/**
+ * Anything afloat can only be left beside the beach or a riverbank, and a
+ * submarine only once it is up; anything else, anywhere (a long way down
+ * means a parachute).
+ */
 export function canLeave(w: World, ride: Entity): boolean {
   if (ride.launch) return false;
   const v = ride.car!;
-  return !SPECS[v.kind].floats || v.x - w.layout.sea.x0 < SHORE;
+  const s = SPECS[v.kind];
+  if (!s.floats) return true;
+  return v.y > -0.5 && toShore(w.layout, v.x, v.z) - s.radius < SHORE - SPECS.boat.radius;
 }
 
 export function nearestRide(w: World): Entity | null {
@@ -371,7 +378,8 @@ function vehicleGun(w: World, ride: Entity, input: PlayerInput, dt: number, rnd:
   }
   const heading = v.kind === "tank" ? v.turret : input.aimYaw;
   const from = muzzleOf(ride, heading);
-  const to = target ? { x: target.x, y: target.y + target.h * 0.5, z: target.z } : { x: v.x + Math.sin(heading) * 50, y: v.kind === "heli" ? 0 : 1.2, z: v.z + Math.cos(heading) * 50 };
+  const low = v.kind === "sub" ? 0.6 : 1.2;
+  const to = target ? { x: target.x, y: target.y + Math.min(target.h * 0.5, low), z: target.z } : { x: v.x + Math.sin(heading) * 50, y: v.kind === "heli" ? 0 : low, z: v.z + Math.cos(heading) * 50 };
   const gun: WeaponSpec = { ...WEAPONS.assault, damage: s.damage, speed: s.shotSpeed, splash: s.splash, spread: s.splash ? 0.005 : 0.03, range: 56 };
   w.bullets.push(shoot(gun, from, to, { team: "blue", id: v.id }, rnd));
   w.emit({ type: "shot", x: v.x, z: v.z, loud: s.splash > 0 });
@@ -381,8 +389,10 @@ function vehicleGun(w: World, ride: Entity, input: PlayerInput, dt: number, rnd:
 export function muzzleOf(e: Entity, heading: number): { x: number; y: number; z: number } {
   const v = e.car!;
   const s = SPECS[v.kind];
-  const reach = { tank: 4.4, heli: 2.4, ship: 6, boat: 2.2, jeep: 0.5, plane: 0.5 }[v.kind];
-  return { x: v.x + Math.sin(heading) * reach, y: v.y + (v.kind === "heli" ? 0.8 : s.height * 0.75), z: v.z + Math.cos(heading) * reach };
+  const reach = { tank: 4.4, heli: 2.4, ship: 6, boat: 2.2, jeep: 0.5, plane: 0.5, sub: 4.5 }[v.kind];
+  // A torpedo leaves at the waterline, even from under it.
+  const y = v.kind === "sub" ? 0.6 : v.y + (v.kind === "heli" ? 0.8 : s.height * 0.75);
+  return { x: v.x + Math.sin(heading) * reach, y, z: v.z + Math.cos(heading) * reach };
 }
 
 // --- Red's raids
@@ -417,7 +427,8 @@ function brainSystem(w: World, dt: number, rnd: () => number): void {
     if (intent.goal) {
       const d = Math.hypot(intent.goal.x - p.x, intent.goal.z - p.z);
       if (d > 1.2) {
-        const want = yawTo(p.x, p.z, intent.goal.x, intent.goal.z);
+        const via = viaBridge(w.layout.river, p, intent.goal);
+        const want = yawTo(p.x, p.z, via.x, via.z);
         if (face === null) face = want;
         const step = Math.min(d, role.speed * intent.hurry * dt);
         const q = pushOut(w.layout, p.x + Math.sin(want) * step, p.z + Math.cos(want) * step, 0.45);
@@ -462,7 +473,7 @@ function vehicleSystem(w: World, dt: number, rnd: () => number): void {
       const aim = thinkGunner(v, dt, ground, e.brain?.home ?? w.layout.red, w.layout);
       if (aim) {
         const s = SPECS[v.kind];
-        const shell: WeaponSpec = { ...WEAPONS.rifle, damage: 2, speed: s.shotSpeed, splash: s.splash, spread: 0.03, range: s.range + 10 };
+        const shell: WeaponSpec = { ...WEAPONS.rifle, damage: v.kind === "sub" ? 3 : 2, speed: s.shotSpeed, splash: s.splash, spread: 0.03, range: s.range + 10 };
         w.bullets.push(shoot(shell, muzzleOf(e, v.turret), { x: aim.x, y: aim.y + 1, z: aim.z }, e, rnd));
         w.emit({ type: "shot", x: v.x, z: v.z, loud: true });
       }
@@ -505,11 +516,11 @@ export interface Body extends Target {
 export function bodies(w: World): Body[] {
   const out: Body[] = [];
   for (const e of w.entities) {
-    if (!alive(e) || e.riding) continue;
+    if (!alive(e) || e.riding || (e.car && submerged(e.car))) continue;
     const p = e.place;
     if (e.car) {
       const s = SPECS[e.car.kind];
-      const h = { plane: 3, heli: 3, ship: 7, boat: 2.6, jeep: 2.6, tank: 2.6 }[e.car.kind];
+      const h = { plane: 3, heli: 3, ship: 7, boat: 2.6, jeep: 2.6, tank: 2.6, sub: 2.4 }[e.car.kind];
       out.push({ id: e.id, team: e.team, x: p.x, z: p.z, y: Math.max(0, p.y - 0.3), r: s.radius, h, e });
     } else out.push({ id: e.id, team: e.team, x: p.x, z: p.z, y: p.y, r: 0.45, h: 1.8, e });
   }

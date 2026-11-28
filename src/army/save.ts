@@ -28,7 +28,7 @@ export function decodeSave(raw: string | null): Save {
     if (Array.isArray(d.found)) out.found = d.found.filter((x): x is WeaponId => typeof x === "string" && x in WEAPONS);
     const ups = d.upgrades as Record<string, { mark?: unknown; fire?: unknown }> | undefined;
     if (ups && typeof ups === "object") {
-      for (const kind of ["jeep", "tank", "heli", "plane", "boat"] as const) {
+      for (const kind of ["jeep", "tank", "heli", "plane", "boat", "ship", "sub"] as const) {
         const u = ups[kind];
         if (u && typeof u.mark === "number" && Number.isInteger(u.mark) && u.mark >= 1 && u.mark <= MAX_MARK) out.upgrades[kind] = { mark: u.mark, fire: u.fire === true };
       }

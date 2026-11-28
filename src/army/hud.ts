@@ -1,4 +1,4 @@
-import { ERA_NAMES, ERAS, missionAt, type Era, type Mission, type VehicleKind } from "./missions";
+import { ERA_NAMES, ERAS, missionAt, MOORED, type Era, type Mission, type VehicleKind } from "./missions";
 import { rankName, squadSize } from "./ranks";
 import type { Save } from "./save";
 import { SPECS } from "./vehicles";
@@ -30,7 +30,7 @@ export interface Hud {
 }
 
 const THEME_ICON: Record<string, string> = { fields: "🌾", beach: "🏝️", town: "🏘️", snow: "❄️", desert: "🏜️", forest: "🌲" };
-const VEHICLE_ICON: Record<string, string> = { jeep: "🚙", tank: "🛡️", heli: "🚁", plane: "✈️", boat: "🚤" };
+const VEHICLE_ICON: Record<string, string> = { jeep: "🚙", tank: "🛡️", heli: "🚁", plane: "✈️", boat: "🚤", ship: "🚢", sub: "🐋" };
 
 export function createHud(): Hud {
   const corner = el("div", "ar-corner");
@@ -146,10 +146,10 @@ export function createHud(): Hud {
           <h1 class="ar-title">${THEME_ICON[m.theme] ?? ""} ${m.name}</h1>
           <ul class="ar-brief">
             <li>Capture the <b class="is-red">red flag</b> and carry it back to your <b class="is-blue">blue flag</b>.</li>
-            <li>${m.guards} red soldiers${m.redTanks ? `, ${m.redTanks} red tank${m.redTanks === 1 ? "" : "s"}` : ""}${m.redShips ? " and a battleship out at sea" : ""} guard it. Watch out: red will try to steal <b class="is-blue">your</b> flag too.</li>
+            <li>${m.guards} red soldiers${m.redTanks ? `, ${m.redTanks} red tank${m.redTanks === 1 ? "" : "s"}` : ""}${m.redShips ? ` and ${m.redShips === 1 ? "a warship" : `${m.redShips} warships`}${m.redSubs ? " and submarines" : ""} out at sea` : ""} guard it. Watch out: red will try to steal <b class="is-blue">your</b> flag too.</li>
             <li>Hurt? The medic tent ✚ in your camp heals you and your soldiers.</li>
             <li>${squad > 0 ? `You are a ${rankName(wins)}: ${squad} soldier${squad === 1 ? "" : "s"} follow your orders.` : "You are a Private, on your own. Win to get promoted and get soldiers to command."}</li>
-            <li>By your base: ${m.vehicles.filter((v) => v !== "boat").map((v) => `${VEHICLE_ICON[v]} ${SPECS[v].label}`).join(" · ")} in the garage and the hangar, and a ${VEHICLE_ICON.boat} gunboat at the dock.</li>
+            <li>By your base: ${m.vehicles.filter((v) => !MOORED.includes(v)).map((v) => `${VEHICLE_ICON[v]} ${SPECS[v].label}`).join(" · ")} in the garage and the hangar, and a ${VEHICLE_ICON.boat} gunboat, a ${VEHICLE_ICON.ship} warship and a ${VEHICLE_ICON.sub} submarine at the docks. A river runs across the middle: cross it on a bridge, or sail up it.</li>
           </ul>`;
         const go = bigButton("Go!");
         go.addEventListener("click", () => {
