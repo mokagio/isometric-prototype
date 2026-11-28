@@ -227,7 +227,9 @@ export function createHud(): Hud {
         b.className = "gd-snack";
         b.title = `${SNACK_INFO[snack].name} — tap to use`;
         b.innerHTML = `<span></span><b></b>`;
-        b.querySelector("span")!.textContent = SNACK_INFO[snack].icon;
+        // A potion in the bar is a round glass ball of red, not the emoji's test tube.
+        if (snack === "potion") b.querySelector("span")!.className = "gd-potion-ball";
+        else b.querySelector("span")!.textContent = SNACK_INFO[snack].icon;
         b.querySelector("b")!.textContent = String(n);
         b.addEventListener("click", () => snackHandler?.(snack));
         pantryBar.appendChild(b);
