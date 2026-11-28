@@ -131,7 +131,7 @@ export function blast(impact: Impact, targets: Target[]): Array<{ target: Target
  * within `arc` (total) of `yaw`, and with nothing solid in between. Auto-aim, for a thumb.
  */
 export function pickTarget<T extends Target>(
-  from: { x: number; z: number },
+  from: { x: number; z: number; y?: number },
   yaw: number,
   arc: number,
   range: number,
@@ -144,7 +144,7 @@ export function pickTarget<T extends Target>(
     const d = Math.hypot(c.x - from.x, c.z - from.z);
     if (d > range || d >= bestD) continue;
     if (Math.abs(wrap(yawTo(from.x, from.z, c.x, c.z) - yaw)) > arc / 2) continue;
-    if (c.y < 3 && !clearShot(layout, from.x, from.z, c.x, c.z)) continue;
+    if (c.y < 3 && !clearShot(layout, from.x, from.z, c.x, c.z, 1.3, (from.y ?? 0) + 1.3)) continue;
     best = c;
     bestD = d;
   }

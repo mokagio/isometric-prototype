@@ -7,11 +7,11 @@ import { orderLabel } from "./brain";
 import { createControls } from "./controls";
 import { alive, type Entity, type GameEvent, type World } from "./ecs";
 import { createHud } from "./hud";
-import { missionAt, type Era, type VehicleKind } from "./missions";
+import { missionAt, TOWER, type Era, type VehicleKind } from "./missions";
 import { barrelModel, flagModel, scorch, trooper, vehicleModel, wave, type FlagModel, type Trooper, type VehicleModel } from "./models";
 import { promotion } from "./ranks";
 import { loadSave, SAVE_KEY, storeSave } from "./save";
-import { buildMap, insideRoom, type HangarView, type RoomView } from "./scene";
+import { buildMap, insideRoom, type HangarView, type RoomView, type TowerView } from "./scene";
 import { canLeave, getOut, hangarStatus, harm, HERO_HEARTS, HERO_SPEED, inHangar, launchFromHangar, nearestRide, setupWorld, shedAt, stepWorld, unlocked, upgradeVehicles, type PlayerInput } from "./systems";
 import { SPECS, stats, vehicleName } from "./vehicles";
 import { ROLES, WEAPONS } from "./weapons";
@@ -122,6 +122,7 @@ let w: World = setupWorld(missionAt("ww2", 0), 0);
 let scenery = new THREE.Group();
 let water: THREE.Mesh | null = null;
 let rooms: RoomView[] = [];
+let towers: TowerView[] = [];
 let sheds: HangarView[] = [];
 /** How far open the hangar roof is drawn, 0 shut to 1 wide open. */
 let roofOpen = 0;
@@ -160,6 +161,7 @@ function load(e: Era, n: number): void {
   scenery.add(map.root);
   water = map.water;
   rooms = map.rooms;
+  towers = map.towers;
   sheds = map.sheds;
   roofOpen = 0;
   scene.background = new THREE.Color(map.look.sky);
@@ -444,7 +446,7 @@ function update(dt: number): void {
       const k = hero.riding.car!.kind;
       camYaw = hero.riding.place.yaw;
       hud.banner(vehicleName(hero.riding.car!), k === "plane" || k === "heli" ? "The roof is opening — up you go!" : k === "boat" ? "Sneak up on the red base from the sea" : k === "ship" ? "Shell the red base from the sea" : k === "sub" ? "Keep moving to stay under — firing brings you up" : "Drive out of the garage doors", 1.8);
-    } else if (hero.place.y > 0) hud.banner("Parachute!", "Steer down to the ground", 1.6);
+    } else if (hero.chute) hud.banner("Parachute!", "Steer down to the ground", 1.6);
   }
   for (const ev of w.events) react(ev);
   if (w.result) finish();
@@ -541,7 +543,7 @@ function drawPerson(e: Entity, dt: number): void {
   f.root.visible = true;
   f.root.position.set(p.x, p.y, p.z);
   f.root.rotation.y = p.yaw;
-  t.chute.visible = p.y > 0.3;
+  t.chute.visible = !!e.chute;
   const down = e.health!.down;
   poseFigure(f, dt, { speed: e.moving ? (e.kind === "hero" ? HERO_SPEED : ROLES[e.role ?? "rifleman"].speed) : 0, fallen: down });
   if (down < 0) aimArms(t, arms.shot, held.lob);
@@ -600,7 +602,7 @@ function draw(dt: number): void {
   for (const e of w.entities) {
     if (e.kind === "barrel") {
       const b = viewOf(e).barrel!;
-      b.position.set(e.place.x, 0, e.place.z);
+      b.position.set(e.place.x, e.place.y, e.place.z);
       b.rotation.y = clock * 0.6;
     } else if (e.car) drawVehicle(e, dt);
     else drawPerson(e, dt);
@@ -632,6 +634,16 @@ function draw(dt: number): void {
     const inside = !w.hero().riding && insideRoom(r.room, me.x, me.z);
     r.roof.visible = !inside;
     for (const c of r.walls.children) {
+      const m = (c as THREE.Mesh).material as THREE.Material;
+      m.transparent = inside;
+      m.opacity = inside ? 0.28 : 1;
+      m.depthWrite = !inside;
+    }
+  }
+  // On a watchtower's ground floor its walls fade the same way.
+  for (const t of towers) {
+    const inside = !w.hero().riding && me.y < 2 && Math.abs(me.x - t.tower.x) < TOWER.w / 2 && Math.abs(me.z - t.tower.z) < TOWER.d / 2;
+    for (const c of t.walls.children) {
       const m = (c as THREE.Mesh).material as THREE.Material;
       m.transparent = inside;
       m.opacity = inside ? 0.28 : 1;
@@ -692,7 +704,7 @@ function draw(dt: number): void {
         ? "Your flag is on the ground — touch it to send it home"
         : w.flags.red.carrier === hero.id
           ? "Bring the red flag home to your blue flag!"
-          : hero.place.y > 0.3 && !ride
+          : hero.chute && !ride
             ? "Steer your parachute down"
             : ride?.kind === "plane"
               ? "Drop bombs on the red base, then jump out with a parachute"
@@ -740,11 +752,15 @@ function draw(dt: number): void {
     camLook.set(ride.x + fx * 6, ride.y + 1.5, ride.z + fz * 6);
   } else {
     // Under a parachute, stand further off so the canopy is in the picture.
-    const chute = p.y > 0.3;
-    const back = chute ? 10 : 5.6;
-    const side = chute ? 0 : 0.8;
-    camera.position.set(p.x - fx * back - fz * side, p.y + (chute ? 6 : 2.9), p.z - fz * back + fx * side);
-    camLook.set(p.x + fx * 3 - fz * side, p.y + 1.3, p.z + fz * 3 + fx * side);
+    const chute = !!hero.chute;
+    // Under a watchtower's first floor there is no room to stand back, so the camera comes in close.
+    const under = !chute && p.y < 2 && w.layout.towers.some((t) => Math.abs(p.x - t.x) < TOWER.w / 2 && Math.abs(p.z - t.z) < TOWER.d / 2);
+    const back = chute ? 10 : under ? 3 : 5.6;
+    const side = chute || under ? 0 : 0.8;
+    camera.position.set(p.x - fx * back - fz * side, p.y + (chute ? 6 : under ? 2.3 : 2.9), p.z - fz * back + fx * side);
+    // Up a watchtower, look down over the railing at the field below.
+    const dip = !chute && p.y > 2 ? 2.6 : 0;
+    camLook.set(p.x + fx * 3 - fz * side, p.y + 1.3 - dip, p.z + fz * 3 + fx * side);
   }
   camera.lookAt(camLook);
 

@@ -3,7 +3,7 @@ import { aimed, raidPlan, sendRaid, think } from "./brain";
 import { blast, drop, pickTarget, stepBullets, type Impact, type Target, type Team } from "./combat";
 import { alive, World, type Entity, type Order } from "./ecs";
 import { makeFlag, stepFlag, type Toucher } from "./flags";
-import { layoutMission, MEDIC_REACH, pushOut, rng, toShore, viaBridge, type Mission, type Shed, type VehicleKind } from "./missions";
+import { layoutMission, MEDIC_REACH, pushOut, rng, stride, support, toShore, viaBridge, type Mission, type Shed, type VehicleKind } from "./missions";
 import { squadSize } from "./ranks";
 import { aimTurret, canBoard, damage, drive, flies, makeVehicle, SPECS, stats, steerToward, submerged, thinkGunner, upgrade, type Upgrades } from "./vehicles";
 import { heroPack, lootIn, redRole, roleWeapon, ROLES, shoot, squadRole, WEAPONS, type RoleId, type WeaponId, type WeaponSpec } from "./weapons";
@@ -26,6 +26,8 @@ export const SHORE = 7;
 export const AIM_ARC = 0.9;
 /** A parachute's fall, metres a second. */
 export const CHUTE = 4;
+/** Anyone stepping off a floor without one falls this fast. */
+export const FALL = 11;
 /** Seconds a knocked-out soldier lies there before vanishing. */
 export const DOWN_TIME = 2.5;
 /** Red is a worse shot than you, and slower to shoot again. */
@@ -86,7 +88,7 @@ export function setupWorld(m: Mission, wins: number, found: WeaponId[] = [], upg
   for (const t of layout.redShips) vehicle(w, "red", "ship", t.x, t.z, t.yaw);
   for (const t of layout.redSubs) vehicle(w, "red", "sub", t.x, t.z, t.yaw);
   const luck = rng(m.seed ^ 0xba55e1);
-  layout.barrels.forEach((b, i) => w.add({ team: "blue", kind: "barrel", place: { x: b.x, y: 0, z: b.z, yaw: 0 }, moving: false, loot: lootIn(i, luck) }));
+  layout.barrels.forEach((b, i) => w.add({ team: "blue", kind: "barrel", place: { x: b.x, y: b.y, z: b.z, yaw: 0 }, moving: false, loot: lootIn(i, luck) }));
   w.nextRaid = raidPlan(m.n).first;
   return w;
 }
@@ -195,13 +197,13 @@ function playerSystem(w: World, dt: number, input: PlayerInput, rnd: () => numbe
   const len = Math.hypot(input.move.x, input.move.z);
   const carrying = w.flags.red.carrier === hero.id;
   const speed = HERO_SPEED * (carrying ? 0.9 : 1);
-  hero.moving = len > 0.1 && p.y <= 0;
   if (len > 0.1 && !input.firing) p.yaw = turnToward(p.yaw, Math.atan2(input.move.x, input.move.z), 12 * dt);
   if (input.firing) p.yaw = turnToward(p.yaw, input.aimYaw, 14 * dt);
-  const q = pushOut(w.layout, p.x + input.move.x * speed * dt, p.z + input.move.z * speed * dt, 0.45);
-  p.x = q.x;
-  p.z = q.z;
-  if (p.y > 0) p.y = Math.max(0, p.y - CHUTE * dt);
+  stride(w.layout, p, p.x + input.move.x * speed * dt, p.z + input.move.z * speed * dt, 0.45);
+  const floor = support(w.layout, p.x, p.z, p.y);
+  if (p.y > floor) p.y = Math.max(floor, p.y - (hero.chute ? CHUTE : FALL) * dt);
+  if (p.y <= floor) hero.chute = false;
+  hero.moving = len > 0.1 && p.y <= floor;
 
   if (input.firing && arms.cool <= 0) useWeapon(w, hero, input.aimYaw, rnd);
 
@@ -348,6 +350,7 @@ export function getOut(w: World, hero: Entity): void {
   const side = SPECS[v.kind].radius + 0.9;
   const p = pushOut(w.layout, v.x - Math.cos(v.yaw) * side, v.z + Math.sin(v.yaw) * side, 0.45);
   Object.assign(hero.place, { x: p.x, z: p.z, y: v.y > 2 ? v.y : 0, yaw: v.yaw });
+  hero.chute = v.y > 2;
 }
 
 function vehicleGun(w: World, ride: Entity, input: PlayerInput, dt: number, rnd: () => number): void {
@@ -431,12 +434,12 @@ function brainSystem(w: World, dt: number, rnd: () => number): void {
         const want = yawTo(p.x, p.z, via.x, via.z);
         if (face === null) face = want;
         const step = Math.min(d, role.speed * intent.hurry * dt);
-        const q = pushOut(w.layout, p.x + Math.sin(want) * step, p.z + Math.cos(want) * step, 0.45);
-        p.x = q.x;
-        p.z = q.z;
+        stride(w.layout, p, p.x + Math.sin(want) * step, p.z + Math.cos(want) * step, 0.45);
         e.moving = true;
       }
     }
+    const floor = support(w.layout, p.x, p.z, p.y);
+    if (p.y > floor) p.y = Math.max(floor, p.y - FALL * dt);
     if (face !== null) p.yaw = turnToward(p.yaw, face, 7 * dt);
     // Your hurt, standing by the medic tent, get their hearts back one at a time.
     const h = e.health;
@@ -454,7 +457,7 @@ function brainSystem(w: World, dt: number, rnd: () => number): void {
       if (spec.lob && Math.hypot(t.x - p.x, t.z - p.z) > spec.range) continue;
       e.arms.cool = spec.rate + (e.team === "red" ? RED_PAUSE + spec.rate : 0.25) + rnd() * 0.5;
       e.arms.shot = 0;
-      const from = { x: p.x, y: spec.lob ? 1.8 : 1.35, z: p.z };
+      const from = { x: p.x, y: p.y + (spec.lob ? 1.8 : 1.35), z: p.z };
       w.bullets.push(shoot(spec, from, { x: t.x, y: t.y + (spec.lob ? 0 : t.h * 0.6), z: t.z }, e, rnd, e.team === "red" ? RED_SPREAD : 0.02));
       w.emit({ type: "shot", x: p.x, z: p.z, loud: false, lob: spec.lob });
     }
@@ -492,9 +495,10 @@ function spacingSystem(w: World): void {
   const cars = w.with("car").filter((e) => e.car.y < 2);
   for (const a of people) {
     for (const b of people) {
-      if (a === b || b.kind === "hero") continue;
+      if (a === b || b.kind === "hero" || Math.abs(a.place.y - b.place.y) > 1.5) continue;
       push(b.place, a.place, 0.9);
     }
+    if (a.place.y > 2) continue;
     for (const c of cars) push(a.place, c.place, SPECS[c.car.kind].radius + 0.5);
   }
   function push(p: { x: number; z: number }, from: { x: number; z: number }, r: number): void {
@@ -603,7 +607,7 @@ function lootSystem(w: World): void {
   const hero = w.hero();
   if (hero.riding || !alive(hero)) return;
   for (const b of w.entities.filter((e) => e.kind === "barrel")) {
-    if (Math.hypot(b.place.x - hero.place.x, b.place.z - hero.place.z) > LOOT_REACH) continue;
+    if (Math.hypot(b.place.x - hero.place.x, b.place.z - hero.place.z) > LOOT_REACH || Math.abs(b.place.y - hero.place.y) > 1.2) continue;
     const loot = b.loot!;
     w.remove(b);
     if (loot.upgrade) {

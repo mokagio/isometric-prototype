@@ -107,8 +107,10 @@ export interface Rect {
   w: number;
   d: number;
   h: number;
-  /** Water is never solid to a bullet: it only keeps people and cars out. */
-  kind: "house" | "sandbag" | "crate" | "wall" | "water";
+  /** Water and a tower's railings are never solid to a bullet: they only keep people and cars out. */
+  kind: "house" | "sandbag" | "crate" | "wall" | "water" | "rail";
+  /** Where it starts above the ground, for a railing round an upper floor. */
+  low?: number;
 }
 
 /**
@@ -153,8 +155,9 @@ export interface Layout {
   /** Your camp's medic tent: stand beside it to heal. */
   medic: { x: number; z: number };
   rooms: Room[];
-  /** Upgrade barrels: one inside every building, and a couple out in the open. */
-  barrels: Array<{ x: number; z: number }>;
+  /** Upgrade barrels: one inside every building, on some of each tower's floors, and a couple out in the open. */
+  barrels: Array<{ x: number; y: number; z: number }>;
+  towers: Tower[];
   /** The aircraft hangar, west of your flag: planes and helicopters. */
   hangar: Shed;
   /** The garage, east of your flag: jeeps and tanks. */
@@ -192,6 +195,104 @@ export interface River {
 }
 
 export const RIVER_HALF = 12;
+/**
+ * A watchtower: a plank-walled room on the ground with its door facing south,
+ * a floor above it, and an open deck on top with a railing, from which you
+ * can shoot down at anyone below. A flight of stairs runs up the west side to
+ * the first floor and another up the east side to the deck; each floor has a
+ * hole where the stairs arrive through it.
+ */
+export interface Tower {
+  x: number;
+  z: number;
+}
+
+export const TOWER = { w: 7, d: 8 };
+/** Height between floors; the deck is `TOWER_LEVELS` of them up. */
+export const LEVEL = 3.5;
+export const TOWER_LEVELS = 2;
+/** The highest a walker climbs in one stride: anything taller is a wall, or a stair seen from the side. */
+export const STEP = 0.7;
+/** Every map gets this many watchtowers, wherever there is room. */
+export const TOWERS = 3;
+const TOWER_WALL = 0.4;
+/** How wide a flight of stairs is, and how much floor is left at its top. */
+const FLIGHT = 1.8;
+const LANDING = 1.6;
+
+/** The stairs from floor `k` up to floor `k + 1`, as the rectangle they cover and how high they are along it. */
+export function flight(t: Tower, k: number): { x0: number; x1: number; z0: number; z1: number; base: number; heightAt: (z: number) => number } {
+  const hw = TOWER.w / 2 - TOWER_WALL;
+  const hd = TOWER.d / 2 - TOWER_WALL;
+  const x0 = k % 2 === 0 ? t.x - hw : t.x + hw - FLIGHT;
+  // Each flight climbs from the south end of the room to the north, leaving a landing at the top.
+  const south = t.z + hd;
+  const north = t.z - hd + LANDING;
+  const base = k * LEVEL;
+  return {
+    x0,
+    x1: x0 + FLIGHT,
+    z0: north,
+    z1: south,
+    base,
+    heightAt: (z) => base + LEVEL * Math.max(0, Math.min(1, (south - z) / (south - north))),
+  };
+}
+
+function inRect(r: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number): boolean {
+  return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+}
+
+function insideTower(t: Tower, x: number, z: number): boolean {
+  return Math.abs(x - t.x) < TOWER.w / 2 - TOWER_WALL && Math.abs(z - t.z) < TOWER.d / 2 - TOWER_WALL;
+}
+
+/** The highest floor or stair under someone at height `y` that they can stand on: never more than a stride above them. */
+export function support(l: Pick<Layout, "towers">, x: number, z: number, y: number): number {
+  let best = 0;
+  for (const t of l.towers ?? []) {
+    if (!insideTower(t, x, z)) continue;
+    for (let k = 1; k <= TOWER_LEVELS; k++) {
+      const h = k * LEVEL;
+      if (h <= y + STEP && h > best && !inRect(flight(t, k - 1), x, z)) best = h;
+    }
+    for (let k = 0; k < TOWER_LEVELS; k++) {
+      const f = flight(t, k);
+      if (!inRect(f, x, z)) continue;
+      const h = f.heightAt(z);
+      if (h <= y + STEP && h > best) best = h;
+    }
+  }
+  return best;
+}
+
+/** Whether a flight of stairs is in the way of someone at height `y`: walking into its side, or under it. */
+export function stairsBlock(l: Pick<Layout, "towers">, x: number, z: number, y: number): boolean {
+  for (const t of l.towers ?? []) {
+    if (!insideTower(t, x, z)) continue;
+    for (let k = 0; k < TOWER_LEVELS; k++) {
+      const f = flight(t, k);
+      if (inRect(f, x, z) && y >= f.base - 0.3 && y < f.heightAt(z) - STEP) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * One stride for anyone on foot: slide out of whatever is solid at their
+ * height, refuse to walk into the side of a staircase, and step up onto any
+ * floor or stair within `STEP`. Falling is the caller's, since a parachute
+ * comes down slower than a stumble.
+ */
+export function stride(l: Layout, p: { x: number; y: number; z: number }, nx: number, nz: number, r: number): void {
+  const q = pushOut(l, nx, nz, r, p.y);
+  if (stairsBlock(l, q.x, q.z, p.y)) return;
+  p.x = q.x;
+  p.z = q.z;
+  const s = support(l, p.x, p.z, p.y);
+  if (s >= p.y) p.y = s;
+}
+
 export const HANGAR = { w: 20, d: 16, h: 9, door: 12 };
 /** In front of the hangar doors stays clear this far, so a tank can always drive out. */
 export const APRON = 30;
@@ -333,17 +434,34 @@ export function layoutMission(m: Mission): Layout {
     const z = (rnd() * 2 - 1) * (halfL - 40);
     if (clear(x, z, 5)) addRoom(x, z, 8, 7, 4.2);
   }
+  // Watchtowers: one on each half of the field, and another wherever there is room.
+  const towers: Tower[] = [];
+  for (let tries = 0; towers.length < TOWERS && tries < 300; tries++) {
+    const side = towers.length % 2 === 0 ? 1 : -1;
+    const half = towers.length === 0 ? 1 : towers.length === 1 ? -1 : rnd() < 0.5 ? 1 : -1;
+    const x = side * (LANE + 12 + rnd() * (halfW - LANE - 26));
+    const z = half * (river.half + 24 + rnd() * (halfL - river.half - 70));
+    if (!clear(x, z, TOWER.d / 2 + 2)) continue;
+    towers.push({ x, z });
+    addTower({ x, z });
+  }
   // The theme's counts are for a 96 by 150 field; a bigger one gets more, so it is no emptier.
   const area = (m.width * m.length) / (96 * 150);
   scatter(Math.round(theme.trees * area), 1.1, 7, "tree");
   scatter(Math.round(theme.rocks * area), 1.6, 2.2, "rock");
-  // A barrel in the back of every building, and two out in the open.
-  const barrels: Layout["barrels"] = rooms.map((r) => ({ x: r.x - r.door * (r.w / 2 - 1.4), z: r.z }));
+  // A barrel in the back of every building, on some of each tower's floors, and two out in the open.
+  const barrels: Layout["barrels"] = rooms.map((r) => ({ x: r.x - r.door * (r.w / 2 - 1.4), y: 0, z: r.z }));
+  for (const t of towers) {
+    const floors = [0, 1, 2].filter(() => rnd() < 0.55);
+    if (floors.length === 0) floors.push(TOWER_LEVELS);
+    // Each one in the middle of the room, clear of both flights of stairs and the holes they come up through.
+    for (const k of floors) barrels.push({ x: t.x, y: k * LEVEL, z: t.z - (k === 0 ? 1.5 : 0) });
+  }
   for (let tries = 0, placed = 0; placed < 2 && tries < 100; tries++) {
     const x = (rnd() * 2 - 1) * (halfW - 8);
     const z = (rnd() * 2 - 1) * (halfL - 40);
     if (!clear(x, z, 1.5)) continue;
-    barrels.push({ x, z });
+    barrels.push({ x, y: 0, z });
     placed++;
   }
 
@@ -352,6 +470,25 @@ export function layoutMission(m: Mission): Layout {
     const x = (rnd() * 2 - 1) * (halfW - 6);
     const z = (rnd() * 2 - 1) * (halfL - 30);
     if (clear(x, z, 1.5)) rects.push({ x, z, w: 1.8, d: 1.8, h: 1.4, kind: "crate" });
+  }
+
+  function addTower(t: Tower): void {
+    const { w, d } = TOWER;
+    const th = TOWER_WALL;
+    // The ground floor's plank walls, up to the first floor, with the door in the south wall.
+    rects.push({ x: t.x, z: t.z - d / 2 + th / 2, w, d: th, h: LEVEL, kind: "wall" });
+    for (const s2 of [-1, 1]) rects.push({ x: t.x + s2 * (w / 2 - th / 2), z: t.z, w: th, d, h: LEVEL, kind: "wall" });
+    const piece = (w - DOOR) / 2;
+    for (const s2 of [-1, 1]) rects.push({ x: t.x + s2 * (DOOR / 2 + piece / 2), z: t.z + d / 2 - th / 2, w: piece, d: th, h: LEVEL, kind: "wall" });
+    // A railing all the way round each floor above it.
+    for (let k = 1; k <= TOWER_LEVELS; k++) {
+      const low = k * LEVEL - 0.5;
+      const h = k * LEVEL + 1.1;
+      for (const s2 of [-1, 1]) {
+        rects.push({ x: t.x, z: t.z + s2 * (d / 2 - th / 2), w, d: th, h, low, kind: "rail" });
+        rects.push({ x: t.x + s2 * (w / 2 - th / 2), z: t.z, w: th, d, h, low, kind: "rail" });
+      }
+    }
   }
 
   function scatter(count: number, r: number, h: number, kind: Circle["kind"]): void {
@@ -414,13 +551,14 @@ export function layoutMission(m: Mission): Layout {
     medic,
     rooms,
     barrels,
+    towers,
     hangar,
     garage,
   };
   return layout;
 
   function walkable(s: Spot): Spot {
-    const p = pushOut({ halfW, halfL, circles, rects } as Layout, s.x, s.z, 0.5);
+    const p = pushOut({ halfW, halfL, circles, rects }, s.x, s.z, 0.5);
     return { x: p.x, z: p.z, yaw: s.yaw };
   }
 }
@@ -437,11 +575,18 @@ const THEME_SCENERY: Record<Theme, { trees: number; rocks: number; houses: numbe
 // ---------------------------------------------------------------------------
 // What is solid
 
-/** Slide a circle of radius `r` out of anything solid and back inside the map. */
-export function pushOut(l: Pick<Layout, "halfW" | "halfL" | "circles" | "rects">, x: number, z: number, r: number): { x: number; z: number } {
+/** Whether a rect stands in the way of someone whose feet are at height `y`. */
+function blocksWalker(q: Rect, y: number): boolean {
+  if (q.kind === "water") return y < 0.5;
+  return y < q.h - 0.3 && (q.low === undefined || y > q.low);
+}
+
+/** Slide a circle of radius `r`, with its feet at height `y`, out of anything solid and back inside the map. */
+export function pushOut(l: Pick<Layout, "halfW" | "halfL" | "circles" | "rects">, x: number, z: number, r: number, y = 0): { x: number; z: number } {
   let px = Math.max(-l.halfW + r, Math.min(l.halfW - r, x));
   let pz = Math.max(-l.halfL + r, Math.min(l.halfL - r, z));
   for (const c of l.circles) {
+    if (y >= c.h) continue;
     const dx = px - c.x;
     const dz = pz - c.z;
     const d = Math.hypot(dx, dz);
@@ -456,6 +601,7 @@ export function pushOut(l: Pick<Layout, "halfW" | "halfL" | "circles" | "rects">
     }
   }
   for (const q of l.rects) {
+    if (!blocksWalker(q, y)) continue;
     const hx = q.w / 2 + r;
     const hz = q.d / 2 + r;
     const dx = px - q.x;
@@ -472,17 +618,21 @@ export function pushOut(l: Pick<Layout, "halfW" | "halfL" | "circles" | "rects">
 /** Whether a point at height `y` is inside something. */
 export function solidAt(l: Pick<Layout, "circles" | "rects">, x: number, z: number, y: number): boolean {
   for (const c of l.circles) if (y < c.h && Math.hypot(x - c.x, z - c.z) < c.r * (c.kind === "tree" ? 0.5 : 1)) return true;
-  for (const q of l.rects) if (y < q.h && Math.abs(x - q.x) < q.w / 2 && Math.abs(z - q.z) < q.d / 2) return true;
+  for (const q of l.rects) {
+    if (q.kind === "rail" || y >= q.h || y < (q.low ?? 0)) continue;
+    if (Math.abs(x - q.x) < q.w / 2 && Math.abs(z - q.z) < q.d / 2) return true;
+  }
   return false;
 }
 
-/** Whether a straight shot at height `y` from one point reaches the other. */
-export function clearShot(l: Pick<Layout, "circles" | "rects">, ax: number, az: number, bx: number, bz: number, y = 1.3): boolean {
+/** Whether a straight shot from one point reaches the other: level at height `y`, or down from `yFrom` on a tower. */
+export function clearShot(l: Pick<Layout, "circles" | "rects">, ax: number, az: number, bx: number, bz: number, y = 1.3, yFrom = y): boolean {
   const d = Math.hypot(bx - ax, bz - az);
-  const steps = Math.ceil(d / 0.5);
+  // Finer than the thinnest wall, or a shot sees straight through one.
+  const steps = Math.ceil(d / 0.3);
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
-    if (solidAt(l, ax + (bx - ax) * t, az + (bz - az) * t, y)) return false;
+    if (solidAt(l, ax + (bx - ax) * t, az + (bz - az) * t, yFrom + (y - yFrom) * t)) return false;
   }
   return true;
 }

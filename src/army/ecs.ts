@@ -76,6 +76,8 @@ export interface Entity {
   burning?: { left: number; tick: number };
   /** An upgrade barrel's contents. */
   loot?: Loot;
+  /** The hero only: under a parachute, having jumped out of something in the air. */
+  chute?: boolean;
   /** An aircraft rising up out of the hangar, not yet flying on its own. */
   launch?: { t: number };
 }

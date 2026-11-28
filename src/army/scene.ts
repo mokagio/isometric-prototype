@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Batch } from "../gods/batch";
 import { toon } from "../gods/toon";
-import { APRON, DOOR, rng, WALL, type Layout, type Room, type Shed, type Theme } from "./missions";
+import { APRON, DOOR, flight, LEVEL, rng, TOWER, TOWER_LEVELS, WALL, type Layout, type Room, type Shed, type Theme, type Tower } from "./missions";
 
 export interface Look {
   sky: number;
@@ -46,6 +46,12 @@ export interface RoomView {
   walls: THREE.Group;
 }
 
+/** A watchtower's ground-floor walls, drawn on their own so they can fade while you are inside. */
+export interface TowerView {
+  tower: Tower;
+  walls: THREE.Group;
+}
+
 /** A hangar or garage, drawn on its own: its walls fade while you are inside, and the two halves of its roof swing open. */
 export interface HangarView {
   shed: Shed;
@@ -53,7 +59,7 @@ export interface HangarView {
   roof: [THREE.Group, THREE.Group];
 }
 
-export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THREE.Mesh | null; rooms: RoomView[]; sheds: HangarView[] } {
+export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THREE.Mesh | null; rooms: RoomView[]; sheds: HangarView[]; towers: TowerView[] } {
   const look = LOOKS[l.mission.theme];
   const b = new Batch();
   const rnd = rng(l.mission.seed ^ 0x5eed);
@@ -207,6 +213,8 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
     } else if (q.kind === "house") house(b, look, q, rnd);
   }
   const rooms = l.rooms.map((r) => roomView(look, r, rnd));
+  const towers = l.towers.map((t) => towerView(b, t));
+  for (const t of towers) root.add(t.walls);
   for (const r of rooms) root.add(r.walls, r.roof);
   const sheds = [l.hangar, l.garage].map(hangarView);
   for (const v of sheds) {
@@ -231,7 +239,7 @@ export function buildMap(l: Layout): { root: THREE.Group; look: Look; water: THR
   }
 
   root.add(b.build({ fog: true }));
-  return { root, look, water, rooms, sheds };
+  return { root, look, water, rooms, sheds, towers };
 }
 
 const HANGAR_GREEN = 0x5a6a4e;
@@ -386,6 +394,60 @@ function roomView(look: Look, r: Room, rnd: () => number): RoomView {
   else rb.add(G.roof, look.roof, { x: r.x, y: r.h + 1.1, z: r.z }, { z: Math.PI / 2 }, { x: r.d * 0.62, y: r.w + 0.4, z: 2.2 });
   const roof = rb.build({ fog: true });
   return { room: r, roof, walls };
+}
+
+const TIMBER = 0x6e5032;
+const PLANK = 0x9a7a4e;
+
+/**
+ * A watchtower: posts, floors with the stairs coming up through a hole,
+ * railings, and a pointed roof high enough over the deck to stand under. The
+ * fixed parts go in the map's batch; only the ground-floor walls are kept apart.
+ */
+function towerView(b: Batch, t: Tower): TowerView {
+  const { w, d } = TOWER;
+  const top = TOWER_LEVELS * LEVEL;
+  const hw = w / 2;
+  const hd = d / 2;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(G.box, TIMBER, { x: t.x + sx * (hw - 0.2), y: (top + 3.6) / 2, z: t.z + sz * (hd - 0.2) }, {}, { x: 0.4, y: top + 3.6, z: 0.4 });
+  b.add(G.box, PLANK, { x: t.x, y: 0.02, z: t.z }, {}, { x: w - 0.8, y: 0.04, z: d - 0.8 });
+  // A floor at each level, with a hole where the stairs below come up through it.
+  for (let k = 1; k <= TOWER_LEVELS; k++) {
+    const y = k * LEVEL - 0.12;
+    const f = flight(t, k - 1);
+    const west = f.x0 < t.x;
+    const rest = { x0: west ? f.x1 : t.x - hw + 0.4, x1: west ? t.x + hw - 0.4 : f.x0 };
+    b.add(G.box, PLANK, { x: (rest.x0 + rest.x1) / 2, y, z: t.z }, {}, { x: rest.x1 - rest.x0, y: 0.24, z: d - 0.8 });
+    b.add(G.box, PLANK, { x: (f.x0 + f.x1) / 2, y, z: (t.z - hd + 0.4 + f.z0) / 2 }, {}, { x: f.x1 - f.x0, y: 0.24, z: f.z0 - (t.z - hd + 0.4) });
+    // The railing round it: a top rail, a middle one, and a plank at the foot.
+    for (const [ry, rh] of [[k * LEVEL + 1.05, 0.12], [k * LEVEL + 0.55, 0.08], [k * LEVEL + 0.12, 0.24]] as const) {
+      for (const s of [-1, 1]) {
+        b.add(G.box, TIMBER, { x: t.x, y: ry, z: t.z + s * (hd - 0.2) }, {}, { x: w, y: rh, z: 0.14 });
+        b.add(G.box, TIMBER, { x: t.x + s * (hw - 0.2), y: ry, z: t.z }, {}, { x: 0.14, y: rh, z: d });
+      }
+    }
+  }
+  // Each flight is solid steps from the floor it leaves up to the next.
+  for (let k = 0; k < TOWER_LEVELS; k++) {
+    const f = flight(t, k);
+    const n = 10;
+    const run = (f.z1 - f.z0) / n;
+    for (let i = 0; i < n; i++) {
+      const h = (LEVEL * (i + 1)) / n;
+      b.add(G.box, i % 2 ? PLANK : 0x8a6c44, { x: (f.x0 + f.x1) / 2, y: f.base + h / 2, z: f.z1 - (i + 0.5) * run }, {}, { x: f.x1 - f.x0, y: h, z: run });
+    }
+  }
+  // The roof over the deck, high enough to stand under.
+  b.add(G.prism, 0x8a3a2a, { x: t.x, y: top + 4.4, z: t.z }, { y: Math.PI / 4 + Math.PI / 6 }, { x: hw * 1.45, y: 1.6, z: hw * 1.45 });
+  // The ground floor's plank walls, with the door in the south wall and a beam over it.
+  const wb = new Batch();
+  const th = 0.4;
+  wb.add(G.box, PLANK, { x: t.x, y: LEVEL / 2, z: t.z - hd + th / 2 }, {}, { x: w, y: LEVEL, z: th });
+  for (const s of [-1, 1]) wb.add(G.box, PLANK, { x: t.x + s * (hw - th / 2), y: LEVEL / 2, z: t.z }, {}, { x: th, y: LEVEL, z: d });
+  const piece = (w - DOOR) / 2;
+  for (const s of [-1, 1]) wb.add(G.box, PLANK, { x: t.x + s * (DOOR / 2 + piece / 2), y: LEVEL / 2, z: t.z + hd - th / 2 }, {}, { x: piece, y: LEVEL, z: th });
+  wb.add(G.box, TIMBER, { x: t.x, y: (2.6 + LEVEL) / 2, z: t.z + hd - th / 2 }, {}, { x: DOOR + 0.3, y: LEVEL - 2.6, z: th + 0.06 });
+  return { tower: t, walls: wb.build({ fog: true }) };
 }
 
 /** Whether a point is inside a building's four walls. */

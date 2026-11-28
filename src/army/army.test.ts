@@ -5,7 +5,7 @@ import { World } from "./ecs";
 import { CAPTURE, makeFlag, RETURN_TIME, stepFlag, type Toucher } from "./flags";
 import { bodies, hangarStatus, harm, HERO_HEARTS, IDLE, inHangar, launchFromHangar, LIFT_PLANE, LOOT_REACH, REFIT, REST_TIME, setupWorld, SHORE, stepWorld, swapWeapon, type PlayerInput } from "./systems";
 import { heroPack, lootIn, redRole, ROLES, shoot, squadRole, WEAPONS } from "./weapons";
-import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MAP_LENGTH, MAP_WIDTH, MEDIC_REACH, MIN_ROOMS, missionAt, MOORED, pushOut, solidAt, vehiclesFor, viaBridge } from "./missions";
+import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MAP_LENGTH, MAP_WIDTH, flight, LEVEL, MEDIC_REACH, MIN_ROOMS, missionAt, MOORED, pushOut, solidAt, TOWER, TOWER_LEVELS, TOWERS, vehiclesFor, viaBridge, type Tower } from "./missions";
 import { canCommand, MAX_SQUAD, promotion, rankName, squadSize } from "./ranks";
 import { decodeSave } from "./save";
 import { canBoard, damage, drive, makeVehicle, MAX_MARK, SKY_MARGIN, SPECS, stats, steerToward, thinkGunner, upgrade, vehicleName, DIVE, SURFACE_TIME } from "./vehicles";
@@ -744,6 +744,100 @@ describe("the river", () => {
     run(w, 0.1, { ...IDLE, act: true });
     expect(hero.riding).toBeNull();
     expect(Math.abs(hero.place.z - r.z)).toBeGreaterThanOrEqual(r.half);
+  });
+});
+
+describe("watchtowers", () => {
+  const tick = (w: ReturnType<typeof setupWorld>, input: PlayerInput = IDLE): void => stepWorld(w, 1 / 30, input, still);
+  /** Walk the hero toward a spot, as a thumb on the stick would. */
+  const walkTo = (w: ReturnType<typeof setupWorld>, x: number, z: number): void => {
+    const p = w.hero().place;
+    for (let t = 0; t < 4 && Math.hypot(x - p.x, z - p.z) > 0.25; t += 1 / 30) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      const k = Math.min(1, d / 0.5) / d;
+      tick(w, { ...IDLE, move: { x: (x - p.x) * k, z: (z - p.z) * k } });
+    }
+  };
+  const fresh = (): { w: ReturnType<typeof setupWorld>; t: Tower } => {
+    const w = setupWorld(missionAt("ww2", 0), 0);
+    const hero = w.hero();
+    hero.health!.hp = hero.health!.max = 999;
+    // Nobody else about, so nothing gets in the way of the climb.
+    for (const e of w.entities.filter((x) => x.team === "red" || x.kind === "barrel")) w.remove(e);
+    const t = w.layout.towers[0]!;
+    Object.assign(hero.place, { x: t.x, y: 0, z: t.z + TOWER.d / 2 + 2 });
+    return { w, t };
+  };
+
+  it("every map has them, each with a barrel on at least one floor", () => {
+    for (const era of ERAS) {
+      for (let n = 0; n < 12; n++) {
+        const l = layoutMission(missionAt(era, n));
+        expect(l.towers.length).toBe(TOWERS);
+        for (const t of l.towers) {
+          expect(Math.abs(t.x) - TOWER.w / 2).toBeGreaterThanOrEqual(LANE);
+          expect(l.barrels.some((b) => Math.abs(b.x - t.x) < TOWER.w / 2 && Math.abs(b.z - t.z) < TOWER.d / 2)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("you go in the door and up both flights of stairs to the top", () => {
+    const { w, t } = fresh();
+    const p = w.hero().place;
+    walkTo(w, t.x, t.z + 2.5);
+    walkTo(w, t.x - 2.2, t.z + 3.2);
+    expect(p.y).toBeLessThan(0.5);
+    walkTo(w, t.x - 2.2, t.z - 2.6);
+    expect(p.y).toBeCloseTo(LEVEL);
+    walkTo(w, t.x, t.z - 2.6);
+    walkTo(w, t.x, t.z + 3.2);
+    walkTo(w, t.x + 2.2, t.z + 3.2);
+    walkTo(w, t.x + 2.2, t.z - 2.6);
+    expect(p.y).toBeCloseTo(LEVEL * TOWER_LEVELS);
+    // The railing keeps you on the deck.
+    for (let i = 0; i < 60; i++) tick(w, { ...IDLE, move: { x: 0, z: -1 } });
+    expect(p.y).toBeCloseTo(LEVEL * TOWER_LEVELS);
+    expect(Math.abs(p.z - t.z)).toBeLessThan(TOWER.d / 2);
+  });
+
+  it("you cannot walk into the side of the stairs", () => {
+    const { w, t } = fresh();
+    const p = w.hero().place;
+    walkTo(w, t.x, t.z + 2.5);
+    walkTo(w, t.x, t.z - 1);
+    walkTo(w, t.x - 2.2, t.z - 1);
+    expect(p.y).toBe(0);
+    expect(p.x).toBeGreaterThan(flight(t, 0).x1);
+  });
+
+  it("walking into the hole the stairs come up through drops you onto them", () => {
+    const { w, t } = fresh();
+    const p = w.hero().place;
+    Object.assign(p, { x: t.x, y: LEVEL * TOWER_LEVELS, z: t.z });
+    walkTo(w, t.x + 2.2, t.z);
+    for (let i = 0; i < 30; i++) tick(w);
+    expect(p.y).toBeLessThan(LEVEL * TOWER_LEVELS - 1);
+    expect(p.y).toBeCloseTo(flight(t, 1).heightAt(p.z), 1);
+  });
+
+  it("a barrel is only opened by someone on its own floor", () => {
+    const { w, t } = fresh();
+    w.add({ team: "blue", kind: "barrel", place: { x: t.x, y: LEVEL, z: t.z, yaw: 0 }, moving: false, loot: { weapon: "grenade", ammo: 3 } });
+    Object.assign(w.hero().place, { x: t.x, y: 0, z: t.z });
+    tick(w);
+    expect(w.entities.some((e) => e.kind === "barrel")).toBe(true);
+    w.hero().place.y = LEVEL;
+    tick(w);
+    expect(w.entities.some((e) => e.kind === "barrel")).toBe(false);
+  });
+
+  it("from the top you can shoot down over the walls that hide you on the ground floor", () => {
+    const l = layoutMission(missionAt("ww2", 0));
+    const t = l.towers[0]!;
+    const far = { x: t.x + (t.x > 0 ? -16 : 16), z: t.z };
+    expect(clearShot(l, t.x, t.z, far.x, far.z, 1.3, 1.3)).toBe(false);
+    expect(clearShot(l, t.x, t.z, far.x, far.z, 1.3, LEVEL * TOWER_LEVELS + 1.3)).toBe(true);
   });
 });
 
