@@ -1,0 +1,16 @@
+/* Loaded after school.css, so these win: indoors, and nothing to throw. */
+html,
+body {
+  background: #3a3430;
+}
+.sc-throw {
+  display: none;
+}
+.sc-jump {
+  left: auto;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  width: 84px;
+  height: 84px;
+}

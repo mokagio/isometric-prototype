@@ -13,5 +13,6 @@ export const GAMES: GameEntry[] = [
   { name: "Battle of the Gods", href: "gods.html" },
   { name: "Seaside", href: "seaside.html" },
   { name: "Turbo Karts", href: "race.html" },
+  { name: "Playground Showdown", href: "school.html" },
   { name: "Red vs Blue", href: "army.html" },
 ];

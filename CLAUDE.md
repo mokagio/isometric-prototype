@@ -1,10 +1,10 @@
 # Games Playground
 
 A browser games prototype: TypeScript, Vite, no framework, and one runtime dependency that only Blockpocalypse uses.
-Fifteen pages, all listed as Rollup inputs in `vite.config.ts`: the games list (`index.html`, entry `home.ts`), Peaceful Plains (`game.html`, entry `main.ts`), Whispering Woods (`woods.html`, entry `woods/main.ts`), Blockpocalypse (`blockpocalypse.html`, entry `blockpocalypse/main.ts`), Amelia's Dungeon (`dungeon.html`, entry `dungeon/main.ts`), Battle of the Gods (`gods.html`, entry `gods/main.ts`), Seaside (`seaside.html`, entry `seaside/main.ts`), Turbo Karts (`race.html`, entry `race/main.ts`), Red vs Blue (`army.html`, entry `army/main.ts`), a world editor for the Plains (`editor.html`), an island editor for the Woods (`woodsEditor.html`, entry `woods/editor/main.ts`), a coastline editor (`outline.html`), the dungeon builder (`dungeonEditor.html`, entry `dungeon/editor/main.ts`), the asset library (`library.html`, entry `sunnyside/catalogPage.ts`), and credits (`credits.html`).
+Seventeen pages, all listed as Rollup inputs in `vite.config.ts`: the games list (`index.html`, entry `home.ts`), Peaceful Plains (`game.html`, entry `main.ts`), Whispering Woods (`woods.html`, entry `woods/main.ts`), Blockpocalypse (`blockpocalypse.html`, entry `blockpocalypse/main.ts`), Amelia's Dungeon (`dungeon.html`, entry `dungeon/main.ts`), Battle of the Gods (`gods.html`, entry `gods/main.ts`), Seaside (`seaside.html`, entry `seaside/main.ts`), Turbo Karts (`race.html`, entry `race/main.ts`), Red vs Blue (`army.html`, entry `army/main.ts`), Playground Showdown (`school.html`, entry `school/main.ts`) and the inside of its school (`school-inside.html`, entry `school/inside/main.ts`, reached only through the playground's doors), a world editor for the Plains (`editor.html`), an island editor for the Woods (`woodsEditor.html`, entry `woods/editor/main.ts`), a coastline editor (`outline.html`), the dungeon builder (`dungeonEditor.html`, entry `dungeon/editor/main.ts`), the asset library (`library.html`, entry `sunnyside/catalogPage.ts`), and credits (`credits.html`).
 A new game is an entry in `games.ts` plus its own page and Rollup input.
 Only Peaceful Plains is isometric: Whispering Woods is drawn straight down the screen, and shares the input, sprite, loop, and viewport plumbing but none of `iso.ts`.
-Blockpocalypse, Amelia's Dungeon, Battle of the Gods and Turbo Karts share none of it — see below.
+Blockpocalypse, Amelia's Dungeon, Battle of the Gods, Turbo Karts and Playground Showdown share none of it — see below.
 
 ## Art that cannot be redistributed
 
@@ -273,6 +273,22 @@ Items are drawn by place (`drawItem`): the leader gets oil and never a rocket, t
 
 On a touch screen the kart drives itself forward once the screen has been touched, so the left thumb steers by sliding and the right is free for the brake and the item.
 Progress is under the `race:save` key; on the dev server `window.race` can start a rung, hand over an item, put the player on the last stretch, or hand the wheel to the computer for a recording.
+
+## Playground Showdown
+
+`src/school/` is a third-person 3D game on a school playground, designed by the kids: you can't go into the school yet, so the whole game is the big playground in front of it, and beating the bully there is what opens the doors.
+The kids' answers are the spec: annoy the bully by throwing sand at him, which needs a spade, which another kid has (Lily lends it once you find her ball); then dodgeball until he says sorry and becomes a friend; then both a medal from the teacher and the doors unlocking; and you make your own kid at the start.
+It borrows Battle of the Gods' doll (`figure.ts`, shrunk to kid size with a bigger head, and dressed in its `uniform` instead of the chiton: the jumper is the kid's pick, the rest is `SCHOOL_UNIFORM`), `toon.ts`, `batch.ts`, `follow.ts` and `bearing.ts`, and the playground's `createMenu`; its controls, HUD and page styles are its own, `sc-` prefixed.
+
+The rules have no three.js in them and are what `school.test.ts` covers: `yard.ts` (layout, collision, and each obstacle's height so a ball sails over the roundabout and bounces off a tree), `quest.ts` (the story's stages, which only move forward in order, and every line anyone says), `dodge.ts` (ball flight, hits, the hero's auto-aim and `lead`, the bully's fetch-close-aim-throw loop), `look.ts`, `save.ts` under `school:save`.
+A ball is only `live` until its first bounce, so one that gets past you is safe to pick up; the bully's wind-up glows for the whole of `WIND_UP` so every throw can be seen coming, and his aim is off by up to `SPREAD`, so moving is how you dodge. Losing every heart restarts the dodgeball and keeps the spade.
+On the dev server `window.school` reads the state, teleports the hero and jumps the story to a stage.
+The two school pages share `src/school/school.css`, linked from each page rather than inlined, since both need all of it.
+
+Through the doors is `src/school/inside/`, its own page, opened only once the save says the bully said sorry. The kids' spec: a janitor mopping, who chases you once you have made mud in the science lab and walked it down his corridor; your homework missing, because Sam locked it in your locker by accident and lost his key, so you find the key, open the locker and hand it in to Mrs Patel; ten loose pages hidden round the school as a bonus nobody has to finish; no locked doors; and only the ground floor, with the stairs locked at the end.
+`floor.ts` is the plan on a one-metre grid — a square of corridors with classrooms off both sides, doorways (once locked, now standing open) just past three of its corners and the stairs closing it in the fourth — plus collision, line of sight (`canSee`; desks don't hide you, walls do) and the breadth-first `distances` the janitor and the kids path by. `pagePlaces` lays the pages out from a fixed seed so a save can list the found ones by id, one in the open corridor of each part.
+`hall.ts` is the story (`mud`, `track`, `ask`, `key`, `locker`, `give`, `done`, under `school:inside`; muddy shoes are not saved), `janitor.ts` his wandering, chase and giving up when he has lost sight of you for `LOSE_TIME`, and `wander.ts` the corridor walk he and the kids share. `inside.test.ts` covers all four.
+On the dev server `window.inside` reads the state and teleports the hero or the janitor.
 
 ## Red vs Blue
 

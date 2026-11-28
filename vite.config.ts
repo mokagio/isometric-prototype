@@ -31,6 +31,8 @@ export default defineConfig({
         gods: resolve(import.meta.dirname, "gods.html"),
         seaside: resolve(import.meta.dirname, "seaside.html"),
         race: resolve(import.meta.dirname, "race.html"),
+        school: resolve(import.meta.dirname, "school.html"),
+        schoolInside: resolve(import.meta.dirname, "school-inside.html"),
         army: resolve(import.meta.dirname, "army.html"),
         editor: resolve(import.meta.dirname, "editor.html"),
         dungeonEditor: resolve(import.meta.dirname, "dungeonEditor.html"),
