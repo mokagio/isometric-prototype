@@ -35,6 +35,7 @@ export default defineConfig({
         schoolInside: resolve(import.meta.dirname, "school-inside.html"),
         army: resolve(import.meta.dirname, "army.html"),
         zombie: resolve(import.meta.dirname, "zombie.html"),
+        bunny: resolve(import.meta.dirname, "bunny.html"),
         editor: resolve(import.meta.dirname, "editor.html"),
         dungeonEditor: resolve(import.meta.dirname, "dungeonEditor.html"),
         woodsEditor: resolve(import.meta.dirname, "woodsEditor.html"),

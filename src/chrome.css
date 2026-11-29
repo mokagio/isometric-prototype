@@ -410,3 +410,21 @@ canvas {
 .ed-pan-left { grid-area: left; }
 .ed-pan-right { grid-area: right; }
 .ed-pan-down { grid-area: down; }
+
+/* The music on/off button, under the menu button, for the games that play music. */
+.music-btn {
+  position: fixed;
+  top: calc(var(--ww-inset-top) + var(--ww-btn) + 8px);
+  right: var(--ww-inset-right);
+  z-index: 20;
+  box-sizing: border-box;
+  width: var(--ww-btn);
+  height: var(--ww-btn);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  background: #3b2a1c;
+  border: 3px solid #6b4f34;
+  border-radius: 10px;
+  cursor: pointer;
+}
