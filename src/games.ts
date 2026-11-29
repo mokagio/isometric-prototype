@@ -17,4 +17,5 @@ export const GAMES: GameEntry[] = [
   { name: "Red vs Blue", href: "army.html" },
   { name: "Zombie City", href: "zombie.html" },
   { name: "Carrot Thief", href: "bunny.html" },
+  { name: "Special Delivery", href: "mail.html" },
 ];

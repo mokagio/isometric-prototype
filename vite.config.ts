@@ -36,6 +36,7 @@ export default defineConfig({
         army: resolve(import.meta.dirname, "army.html"),
         zombie: resolve(import.meta.dirname, "zombie.html"),
         bunny: resolve(import.meta.dirname, "bunny.html"),
+        mail: resolve(import.meta.dirname, "mail.html"),
         editor: resolve(import.meta.dirname, "editor.html"),
         dungeonEditor: resolve(import.meta.dirname, "dungeonEditor.html"),
         woodsEditor: resolve(import.meta.dirname, "woodsEditor.html"),

@@ -1,0 +1,55 @@
+h1.ml-title { color: #2f5fa5; }
+.ml-title span { color: #d8382c; font-size: 1em; }
+.ml-mode-street { background: linear-gradient(160deg, #3a6ab0, #24407a); }
+.ml-mode-chase { background: linear-gradient(160deg, #c8884a, #8a5a2a); }
+.ml-clock { padding: 2px 12px; border-radius: 999px; background: var(--ar-panel); color: var(--ar-paper); font: 700 20px var(--ar-font); }
+.ml-clock.is-low { color: #ff6a5a; }
+.ml-pointer {
+  z-index: 2;
+  position: fixed;
+  top: calc(var(--ww-inset-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--ar-panel);
+  color: var(--ar-paper);
+  font: 700 15px var(--ar-font);
+}
+.ml-arrow { display: inline-block; color: #ffd040; font-size: 18px; }
+@media (max-width: 860px) {
+  .ml-pointer { top: auto; bottom: calc(var(--ww-inset-bottom) + 12px); }
+}
+@media (max-width: 860px) and (pointer: fine) {
+  .ml-pointer { left: auto; right: var(--ww-inset-right); transform: none; }
+}
+.ml-hunger { display: inline-flex; align-items: center; gap: 6px; padding: 2px 12px; border-radius: 999px; background: var(--ar-panel); color: var(--ar-paper); font: 700 15px var(--ar-font); }
+.ml-hunger i { display: inline-block; width: 90px; height: 10px; border-radius: 999px; background: #3a3a3a; overflow: hidden; }
+.ml-hunger b { display: block; height: 100%; background: linear-gradient(90deg, #f2c230, #e07a2a); }
+.ml-bazooka {
+  z-index: 3;
+  position: fixed;
+  right: calc(var(--ww-inset-right) + 112px);
+  bottom: calc(var(--ww-inset-bottom) + 8px);
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: 4px solid var(--ar-paper);
+  background: radial-gradient(circle at 50% 35%, #a07040, #6a3a1a);
+  color: var(--ar-paper);
+  font: 900 26px var(--ar-font);
+  line-height: 1;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  touch-action: none;
+  cursor: pointer;
+}
+.ml-bazooka span { display: block; font-size: 13px; margin-top: 2px; }
+.ml-bazooka.is-loading { opacity: 0.55; }
+@media (pointer: fine) {
+  .ml-bazooka { width: auto; height: auto; padding: 8px 16px; border-radius: 999px; font-size: 18px; right: var(--ww-inset-right); bottom: calc(var(--ww-inset-bottom) + 12px); }
+  .ml-bazooka span { display: inline; font-size: 15px; margin: 0 0 0 6px; }
+  .ml-bazooka span::after { content: " (B)"; opacity: 0.6; }
+}
