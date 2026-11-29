@@ -16,6 +16,8 @@ export interface Song {
   drums: string;
   /** Whistle up or down at the end of each loop. */
   whistle?: "up" | "down";
+  /** The lead's sound: the buzzy kazoo, or a tinkling music box for something creepy. */
+  voice?: "kazoo" | "musicbox";
 }
 
 const NOTE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -144,7 +146,11 @@ export function createMusic(): Music {
       const len = lines.lead.length;
       const i = step % len;
       const lead = lines.lead[i];
-      if (lead) tone(freq(lead), next, sixteenth * 1.6, "square", 0.07, 0.06);
+      if (lead && song.voice === "musicbox") {
+        // A plucked tine: a sine with a faint octave above it, ringing on.
+        tone(freq(lead), next, sixteenth * 6, "sine", 0.12);
+        tone(freq(lead) * 2, next, sixteenth * 3, "sine", 0.03);
+      } else if (lead) tone(freq(lead), next, sixteenth * 1.6, "square", 0.07, 0.06);
       const bass = lines.bass[i % lines.bass.length];
       if (bass) tone(freq(bass), next, sixteenth * 1.8, "triangle", 0.32, 0.02);
       const d = lines.drums[i % lines.drums.length];
