@@ -1,0 +1,24 @@
+h1.zc-title { color: #6a9a4a; }
+.zc-title span { color: #8a2a1a; font-size: 1em; }
+.zc-pointer {
+  z-index: 2;
+  position: fixed;
+  top: calc(var(--ww-inset-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--ar-panel);
+  color: var(--ar-paper);
+  font: 700 15px var(--ar-font);
+}
+.zc-arrow { display: inline-block; color: #7aff8a; font-size: 18px; }
+@media (max-width: 860px) {
+  .zc-pointer { top: auto; bottom: calc(var(--ww-inset-bottom) + 12px); }
+}
+@media (max-width: 860px) and (pointer: fine) {
+  .zc-pointer { left: auto; right: var(--ww-inset-right); transform: none; }
+}

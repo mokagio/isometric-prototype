@@ -15,4 +15,5 @@ export const GAMES: GameEntry[] = [
   { name: "Turbo Karts", href: "race.html" },
   { name: "Playground Showdown", href: "school.html" },
   { name: "Red vs Blue", href: "army.html" },
+  { name: "Zombie City", href: "zombie.html" },
 ];

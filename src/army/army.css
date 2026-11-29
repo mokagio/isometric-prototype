@@ -278,8 +278,8 @@ html, body {
 .ar-title { margin: 2px 0 0; font: 900 34px/1.05 var(--ar-font); color: var(--ar-olive); }
 .ar-title span { color: var(--ar-ink); font-size: 0.6em; }
 h1.ar-title:first-child { color: var(--ar-red); }
-.ar-title.is-won { color: #3f8a2e; }
-.ar-title.is-lost { color: var(--ar-red); }
+h1.ar-title.is-won { color: #3f8a2e; }
+h1.ar-title.is-lost { color: var(--ar-red); }
 .ar-lede { margin: 8px 0 4px; font-weight: 600; color: #3a3a36; line-height: 1.35; }
 .ar-brief { margin: 12px 0 4px; padding-left: 20px; line-height: 1.45; font-weight: 600; }
 .ar-brief .is-red { color: var(--ar-red); }
