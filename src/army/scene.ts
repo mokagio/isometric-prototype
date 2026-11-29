@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Batch } from "../gods/batch";
 import { toon } from "../gods/toon";
-import { APRON, DOOR, flight, LEVEL, rng, TOWER, TOWER_LEVELS, WALL, type Layout, type Room, type Shed, type Theme, type Tower } from "./missions";
+import { APRON, DOOR, flight, LEVEL, rng, STEPS, TOWER, TOWER_LEVELS, WALL, type Circle, type Layout, type Rect, type Room, type Shed, type Theme, type Tower } from "./missions";
 
 export interface Look {
   sky: number;
@@ -396,6 +396,35 @@ function roomView(look: Look, r: Room, rnd: () => number): RoomView {
   return { room: r, roof, walls };
 }
 
+const CHAR = 0x26221e;
+
+/**
+ * Something that has burnt out, drawn as a charcoal shell a little bigger
+ * than it, over the map's own merged mesh, which cannot have a single tree
+ * taken out of it. The shell's shape follows how `tree`, `house` and the tents
+ * are drawn.
+ */
+export function charred(look: Look, t: Circle | Rect): THREE.Object3D {
+  const b = new Batch();
+  if ("r" in t) {
+    const { x, z, r } = t;
+    if (t.kind === "tent") b.add(G.prism, CHAR, { x, y: 1.0, z }, { z: Math.PI / 2, y: Math.PI / 2 }, { x: 1.5, y: 3.5, z: 1.7 });
+    else if (look.tree === "fir") b.add(G.cone, CHAR, { x, y: 4.0, z }, {}, { x: r * 1.7, y: 7.2, z: r * 1.7 });
+    else if (look.tree === "palm") b.add(G.blob, CHAR, { x, y: 5 + r * 2, z }, {}, { x: 3, y: 0.7, z: 3 });
+    else b.add(G.blob, CHAR, { x, y: 3.3 + r * 1.4, z }, {}, { x: r * 2.3, y: 1.4 + r * 1.3, z: r * 2.3 });
+    // A blackened trunk, whatever the tree.
+    if (t.kind === "tree") b.add(G.cyl, CHAR, { x, y: 1.2, z }, {}, { x: 0.34, y: 2.4, z: 0.34 });
+  } else {
+    b.add(G.box, CHAR, { x: t.x, y: t.h / 2, z: t.z }, {}, { x: t.w + 0.08, y: t.h + 0.06, z: t.d + 0.08 });
+    if (t.kind === "house") {
+      const flat = look.tree === "palm" || t.h > 7;
+      if (flat) b.add(G.box, CHAR, { x: t.x, y: t.h + 0.2, z: t.z }, {}, { x: t.w + 0.4, y: 0.46, z: t.d + 0.4 });
+      else b.add(G.roof, CHAR, { x: t.x, y: t.h + 1.1, z: t.z }, { z: Math.PI / 2, y: 0 }, { x: t.d * 0.66, y: t.w + 0.5, z: 2.3 });
+    }
+  }
+  return b.build({ fog: true });
+}
+
 const TIMBER = 0x6e5032;
 const PLANK = 0x9a7a4e;
 
@@ -430,7 +459,7 @@ function towerView(b: Batch, t: Tower): TowerView {
   // Each flight is solid steps from the floor it leaves up to the next.
   for (let k = 0; k < TOWER_LEVELS; k++) {
     const f = flight(t, k);
-    const n = 10;
+    const n = STEPS;
     const run = (f.z1 - f.z0) / n;
     for (let i = 0; i < n; i++) {
       const h = (LEVEL * (i + 1)) / n;

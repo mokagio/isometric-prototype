@@ -1,3 +1,4 @@
+import type { Fire, Thing } from "./fire";
 import type { Bullet, Team } from "./combat";
 import type { Flag } from "./flags";
 import type { Era, Layout, VehicleKind } from "./missions";
@@ -90,6 +91,7 @@ export type GameEvent =
   | { type: "boom"; x: number; y: number; z: number; r: number }
   | { type: "spark"; x: number; y: number; z: number; hit: boolean }
   | { type: "hurt"; id: number }
+  | { type: "scorched"; thing: Thing }
   | { type: "down"; id: number }
   | { type: "wreck"; id: number }
   | { type: "heal"; id: number; x: number; z: number }
@@ -101,6 +103,7 @@ export type Order = "follow" | "hold" | "charge";
 export class World {
   entities: Entity[] = [];
   bullets: Bullet[] = [];
+  fires: Fire[] = [];
   /** What happened this tick, for the screen and the speakers to react to. Cleared at the start of each. */
   events: GameEvent[] = [];
   order: Order = "follow";

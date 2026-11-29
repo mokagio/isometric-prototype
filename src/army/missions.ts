@@ -92,6 +92,8 @@ export function missionAt(era: Era, n: number): Mission {
 // The map
 
 export interface Circle {
+  /** Burnt to charcoal, and never burns again. */
+  burnt?: boolean;
   x: number;
   z: number;
   r: number;
@@ -101,6 +103,8 @@ export interface Circle {
 }
 
 export interface Rect {
+  /** Burnt to charcoal, and never burns again. */
+  burnt?: boolean;
   x: number;
   z: number;
   /** Full width along x and depth along z. */
@@ -216,6 +220,8 @@ export const STEP = 0.7;
 /** Every map gets this many watchtowers, wherever there is room. */
 export const TOWERS = 3;
 const TOWER_WALL = 0.4;
+/** How many steps make up each flight. */
+export const STEPS = 10;
 /** How wide a flight of stairs is, and how much floor is left at its top. */
 const FLIGHT = 1.8;
 const LANDING = 1.6;
@@ -235,7 +241,8 @@ export function flight(t: Tower, k: number): { x0: number; x1: number; z0: numbe
     z0: north,
     z1: south,
     base,
-    heightAt: (z) => base + LEVEL * Math.max(0, Math.min(1, (south - z) / (south - north))),
+    // The top of whichever step is underfoot, so feet stand on the steps that are drawn.
+    heightAt: (z) => base + (LEVEL * Math.min(STEPS, Math.max(0, Math.ceil(((south - z) / (south - north)) * STEPS - 1e-9)))) / STEPS,
   };
 }
 
@@ -276,6 +283,23 @@ export function stairsBlock(l: Pick<Layout, "towers">, x: number, z: number, y: 
     }
   }
   return false;
+}
+
+/**
+ * Stand anyone found inside a flight of stairs back up on top of it. Being
+ * shoved by a car or a squadmate, or getting out of a vehicle, moves people
+ * without asking the stairs.
+ */
+export function settle(l: Pick<Layout, "towers">, p: { x: number; y: number; z: number }): void {
+  for (const t of l.towers ?? []) {
+    if (!insideTower(t, p.x, p.z)) continue;
+    for (let k = 0; k < TOWER_LEVELS; k++) {
+      const f = flight(t, k);
+      if (!inRect(f, p.x, p.z)) continue;
+      const h = f.heightAt(p.z);
+      if (p.y >= f.base - 0.3 && p.y < h) p.y = h;
+    }
+  }
 }
 
 /**

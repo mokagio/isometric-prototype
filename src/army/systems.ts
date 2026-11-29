@@ -1,9 +1,10 @@
 import { turnToward, yawTo } from "../gods/bearing";
 import { aimed, raidPlan, sendRaid, think } from "./brain";
+import { CATCH, igniteNear, inFire, stepFires, wreckFire } from "./fire";
 import { blast, drop, pickTarget, stepBullets, type Impact, type Target, type Team } from "./combat";
 import { alive, World, type Entity, type Order } from "./ecs";
 import { makeFlag, stepFlag, type Toucher } from "./flags";
-import { layoutMission, MEDIC_REACH, pushOut, rng, stride, support, toShore, viaBridge, type Mission, type Shed, type VehicleKind } from "./missions";
+import { layoutMission, MEDIC_REACH, pushOut, rng, settle, stairsBlock, stride, support, toShore, viaBridge, type Mission, type Shed, type VehicleKind } from "./missions";
 import { squadSize } from "./ranks";
 import { aimTurret, canBoard, damage, drive, flies, makeVehicle, SPECS, stats, steerToward, submerged, thinkGunner, upgrade, type Upgrades } from "./vehicles";
 import { heroPack, lootIn, redRole, roleWeapon, ROLES, shoot, squadRole, WEAPONS, type RoleId, type WeaponId, type WeaponSpec } from "./weapons";
@@ -135,6 +136,7 @@ export function stepWorld(w: World, dt: number, input: PlayerInput, rnd: () => n
   bulletSystem(w, dt);
   flagSystem(w, dt);
   lootSystem(w);
+  fireSystem(w, dt, rnd);
   burnSystem(w, dt);
   cleanupSystem(w);
 }
@@ -199,6 +201,7 @@ function playerSystem(w: World, dt: number, input: PlayerInput, rnd: () => numbe
   const speed = HERO_SPEED * (carrying ? 0.9 : 1);
   if (len > 0.1 && !input.firing) p.yaw = turnToward(p.yaw, Math.atan2(input.move.x, input.move.z), 12 * dt);
   if (input.firing) p.yaw = turnToward(p.yaw, input.aimYaw, 14 * dt);
+  settle(w.layout, p);
   stride(w.layout, p, p.x + input.move.x * speed * dt, p.z + input.move.z * speed * dt, 0.45);
   const floor = support(w.layout, p.x, p.z, p.y);
   if (p.y > floor) p.y = Math.max(floor, p.y - (hero.chute ? CHUTE : FALL) * dt);
@@ -438,6 +441,7 @@ function brainSystem(w: World, dt: number, rnd: () => number): void {
         e.moving = true;
       }
     }
+    settle(w.layout, p);
     const floor = support(w.layout, p.x, p.z, p.y);
     if (p.y > floor) p.y = Math.max(floor, p.y - FALL * dt);
     if (face !== null) p.yaw = turnToward(p.yaw, face, 7 * dt);
@@ -501,11 +505,14 @@ function spacingSystem(w: World): void {
     if (a.place.y > 2) continue;
     for (const c of cars) push(a.place, c.place, SPECS[c.car.kind].radius + 0.5);
   }
-  function push(p: { x: number; z: number }, from: { x: number; z: number }, r: number): void {
+  function push(p: { x: number; y: number; z: number }, from: { x: number; z: number }, r: number): void {
     const d = Math.hypot(p.x - from.x, p.z - from.z);
     if (d < r && d > 1e-4) {
-      p.x = from.x + ((p.x - from.x) / d) * r;
-      p.z = from.z + ((p.z - from.z) / d) * r;
+      const x = from.x + ((p.x - from.x) / d) * r;
+      const z = from.z + ((p.z - from.z) / d) * r;
+      if (stairsBlock(w.layout, x, z, p.y)) return;
+      p.x = x;
+      p.z = z;
     }
   }
 }
@@ -542,10 +549,16 @@ export function land(w: World, impact: Impact, all: Body[]): void {
   else w.emit({ type: "spark", x: impact.x, y: impact.y, z: impact.z, hit: impact.hit !== null });
   for (const { target, damage: amount } of blast(impact, all)) harm(w, (target as Body).e, amount);
   const hit = impact.hit as Body | null;
-  if (b.burn > 0 && hit?.e.health && hit.e.health.down < 0) {
-    if (!hit.e.burning) w.emit({ type: "ignite", id: hit.e.id });
-    hit.e.burning = { left: Math.max(hit.e.burning?.left ?? 0, b.burn), tick: hit.e.burning?.tick ?? 0 };
-  }
+  if (b.burn > 0 && hit?.e.health) setAlight(w, hit.e, b.burn);
+  // Flame that lands short of anyone sets whatever will burn there alight.
+  if (b.burn > 0 && !hit) igniteNear(w.layout, w.fires, impact.x, impact.z);
+}
+
+/** Someone catches fire, or burns on for longer. */
+function setAlight(w: World, e: Entity, seconds: number): void {
+  if (!e.health || e.health.down >= 0) return;
+  if (!e.burning) w.emit({ type: "ignite", id: e.id });
+  e.burning = { left: Math.max(e.burning?.left ?? 0, seconds), tick: e.burning?.tick ?? 0 };
 }
 
 /** Damage lands on someone: hearts off a person, metal hearts off a vehicle. */
@@ -572,9 +585,17 @@ function wreck(w: World, e: Entity): void {
   if (v.wreck < 0) damage(v, 999);
   w.emit({ type: "wreck", id: e.id });
   w.emit({ type: "boom", x: v.x, y: v.y, z: v.z, r: 5 });
+  wreckFire(w.fires, e.id, v, SPECS[v.kind].radius);
   const hero = w.hero();
   if (hero.riding === e) {
     getOut(w, hero);
+    // Thrown clear of the flames, or the wreck would set you alight as well.
+    const p = hero.place;
+    const d = Math.hypot(p.x - v.x, p.z - v.z) || 1;
+    const clear = SPECS[v.kind].radius + 1.8;
+    const q = pushOut(w.layout, v.x + ((p.x - v.x) / d) * clear, v.z + ((p.z - v.z) / d) * clear, 0.45, p.y);
+    p.x = q.x;
+    p.z = q.z;
     harm(w, hero, WRECK_HURT);
   }
 }
@@ -636,6 +657,21 @@ export function upgradeVehicles(w: World, kind: VehicleKind, at: { x: number; z:
     v.mark = next.mark;
     v.fire = next.fire;
     v.hp += stats(v).hp - before;
+  }
+}
+
+// --- Fires: wrecks and anything the flamethrower lit burn down, spread, and set alight whoever walks into them
+
+function fireSystem(w: World, dt: number, rnd: () => number): void {
+  for (const f of w.fires) {
+    const car = f.car === undefined ? undefined : w.get(f.car);
+    if (car) Object.assign(f, { x: car.place.x, y: car.place.y, z: car.place.z });
+  }
+  const { out } = stepFires(w.layout, w.fires, dt, rnd);
+  for (const thing of out) w.emit({ type: "scorched", thing });
+  for (const e of w.entities) {
+    if (!e.health || e.riding || !alive(e)) continue;
+    if (w.fires.some((f) => inFire(f, e.place))) setAlight(w, e, CATCH);
   }
 }
 

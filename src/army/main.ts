@@ -8,10 +8,11 @@ import { createControls } from "./controls";
 import { alive, type Entity, type GameEvent, type World } from "./ecs";
 import { createHud } from "./hud";
 import { missionAt, TOWER, type Era, type VehicleKind } from "./missions";
+import type { Fire } from "./fire";
 import { barrelModel, flagModel, scorch, trooper, vehicleModel, wave, type FlagModel, type Trooper, type VehicleModel } from "./models";
 import { promotion } from "./ranks";
 import { loadSave, SAVE_KEY, storeSave } from "./save";
-import { buildMap, insideRoom, type HangarView, type RoomView, type TowerView } from "./scene";
+import { buildMap, charred, insideRoom, type HangarView, type Look, type RoomView, type TowerView } from "./scene";
 import { canLeave, getOut, hangarStatus, harm, HERO_HEARTS, HERO_SPEED, inHangar, launchFromHangar, nearestRide, setupWorld, shedAt, stepWorld, unlocked, upgradeVehicles, type PlayerInput } from "./systems";
 import { SPECS, stats, vehicleName } from "./vehicles";
 import { ROLES, WEAPONS } from "./weapons";
@@ -121,6 +122,7 @@ let era: Era = "ww2";
 let w: World = setupWorld(missionAt("ww2", 0), 0);
 let scenery = new THREE.Group();
 let water: THREE.Mesh | null = null;
+let look: Look | null = null;
 let rooms: RoomView[] = [];
 let towers: TowerView[] = [];
 let sheds: HangarView[] = [];
@@ -157,9 +159,11 @@ function load(e: Era, n: number): void {
   });
   scenery = new THREE.Group();
   scene.add(scenery);
+  flames.clear();
   const map = buildMap(w.layout);
   scenery.add(map.root);
   water = map.water;
+  look = map.look;
   rooms = map.rooms;
   towers = map.towers;
   sheds = map.sheds;
@@ -303,6 +307,34 @@ function burst(x: number, y: number, z: number, color: number, n: number, speed 
     puffs.push({ mesh, v, life: 0.5 + Math.random() * 0.5, grow });
   }
 }
+/** Each fire's tongues of flame: a ring of cones, taller in the middle, in three colours. */
+const flames = new Map<Fire, THREE.Group>();
+const tongueGeo = new THREE.ConeGeometry(1, 1, 6);
+const flameMats = [0xff5a14, 0xff9a24, 0xffd248].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false }));
+function flameView(f: Fire): THREE.Group {
+  let g = flames.get(f);
+  if (g) return g;
+  g = new THREE.Group();
+  const n = Math.max(7, Math.round(f.r * 5));
+  for (let i = 0; i < n; i++) {
+    const inner = i < n / 3;
+    const a = (i / n) * Math.PI * 2 * 3.1;
+    const k = (i * 0.618) % 1;
+    // Round the outside of whatever is burning, so a tree's crown does not hide them; some start partway up.
+    const d = inner ? f.r * 0.2 : f.r * (0.7 + 0.25 * k);
+    const c = new THREE.Mesh(tongueGeo, flameMats[inner ? 2 : i % 2]!);
+    const w = inner ? f.r * 0.4 : f.r * 0.32;
+    c.position.set(Math.sin(a) * d, 0, Math.cos(a) * d);
+    c.scale.set(w, 1, w);
+    c.userData.h = f.h * (inner ? 0.9 : 0.55 + 0.3 * ((i * 0.37) % 1));
+    c.userData.base = inner ? 0 : f.h * 0.3 * ((i * 0.41) % 1);
+    g.add(c);
+  }
+  scenery.add(g);
+  flames.set(f, g);
+  return g;
+}
+
 function boom(x: number, y: number, z: number, r: number): void {
   burst(x, y + 0.5, z, 0xffb030, Math.round(10 + r * 3), r * 1.6, r * 0.2, r * 0.5);
   burst(x, y + 0.5, z, 0xff5a1a, Math.round(6 + r * 2), r * 1.2, r * 0.18, r * 0.4);
@@ -365,6 +397,9 @@ function react(ev: GameEvent): void {
     }
     case "boom":
       boom(ev.x, ev.y, ev.z, ev.r);
+      break;
+    case "scorched":
+      if (look) scenery.add(charred(look, ev.thing));
       break;
     case "spark":
       burst(ev.x, ev.y, ev.z, ev.hit ? 0xfff0a0 : 0xc8b890, 4, 2, 0.05);
@@ -461,8 +496,31 @@ function update(dt: number): void {
   // Whoever is on fire burns.
   for (const e of w.entities) {
     if (e.burning && Math.random() < dt * 22) {
-      burst(e.place.x + (Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 1.2, e.place.z + (Math.random() - 0.5) * 0.5, Math.random() < 0.5 ? 0xff8a1a : 0xffd040, 1, 1.2, 0.16);
+      burst(e.place.x + (Math.random() - 0.5) * 0.5, e.place.y + 0.6 + Math.random() * 1.2, e.place.z + (Math.random() - 0.5) * 0.5, Math.random() < 0.5 ? 0xff8a1a : 0xffd040, 1, 1.2, 0.16);
     }
+  }
+
+  // Fires: tongues of flame that flicker, sparks, and smoke above them.
+  for (const f of w.fires) {
+    const view = flameView(f);
+    const fierce = Math.min(1, f.left / 3);
+    view.position.set(f.x, f.y, f.z);
+    view.children.forEach((c, i) => {
+      const flick = 0.75 + 0.25 * Math.sin(clock * (9 + i * 2.3) + i * 1.7) + 0.1 * Math.sin(clock * 23 + i);
+      c.scale.y = (c.userData.h as number) * flick * fierce;
+      c.position.y = (c.userData.base as number) + c.scale.y / 2;
+    });
+    if (Math.random() < dt * 8 * fierce) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * f.r * 0.7;
+      burst(f.x + Math.sin(a) * d, f.y + f.h * (0.3 + Math.random() * 0.5), f.z + Math.cos(a) * d, 0xffd040, 1, 1.4, 0.1, 0.01);
+    }
+    if (Math.random() < dt * 2.5 * fierce) burst(f.x, f.y + f.h * 0.9, f.z, 0x3a3a38, 1, 0.8, 0.45, 0.55);
+  }
+  for (const [f, view] of flames) {
+    if (w.fires.includes(f)) continue;
+    view.removeFromParent();
+    flames.delete(f);
   }
 
   // Wrecks smoke.

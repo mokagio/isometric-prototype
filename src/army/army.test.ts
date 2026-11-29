@@ -5,7 +5,7 @@ import { World } from "./ecs";
 import { CAPTURE, makeFlag, RETURN_TIME, stepFlag, type Toucher } from "./flags";
 import { bodies, hangarStatus, harm, HERO_HEARTS, IDLE, inHangar, launchFromHangar, LIFT_PLANE, LOOT_REACH, REFIT, REST_TIME, setupWorld, SHORE, stepWorld, swapWeapon, type PlayerInput } from "./systems";
 import { heroPack, lootIn, redRole, ROLES, shoot, squadRole, WEAPONS } from "./weapons";
-import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MAP_LENGTH, MAP_WIDTH, flight, LEVEL, MEDIC_REACH, MIN_ROOMS, missionAt, MOORED, pushOut, solidAt, TOWER, TOWER_LEVELS, TOWERS, vehiclesFor, viaBridge, type Tower } from "./missions";
+import { BAG_RING, BASE_CLEAR, canGrab, clearShot, DOOR, ERAS, isHome, LANE, layoutMission, MAP_LENGTH, MAP_WIDTH, flight, LEVEL, MEDIC_REACH, MIN_ROOMS, missionAt, MOORED, pushOut, solidAt, STEP, TOWER, TOWER_LEVELS, TOWERS, vehiclesFor, viaBridge, type Tower } from "./missions";
 import { canCommand, MAX_SQUAD, promotion, rankName, squadSize } from "./ranks";
 import { decodeSave } from "./save";
 import { canBoard, damage, drive, makeVehicle, MAX_MARK, SKY_MARGIN, SPECS, stats, steerToward, thinkGunner, upgrade, vehicleName, DIVE, SURFACE_TIME } from "./vehicles";
@@ -819,6 +819,30 @@ describe("watchtowers", () => {
     for (let i = 0; i < 30; i++) tick(w);
     expect(p.y).toBeLessThan(LEVEL * TOWER_LEVELS - 1);
     expect(p.y).toBeCloseTo(flight(t, 1).heightAt(p.z), 1);
+  });
+
+  it("anyone who ends up inside the stairs, getting out of a vehicle or shoved, is stood back up on them", () => {
+    const { w, t } = fresh();
+    const p = w.hero().place;
+    const f = flight(t, 0);
+    Object.assign(p, { x: (f.x0 + f.x1) / 2, y: 0, z: (f.z0 + f.z1) / 2 });
+    tick(w);
+    expect(p.y).toBeCloseTo(f.heightAt(p.z));
+  });
+
+  it("a squadmate is never shoved into the side of the stairs", () => {
+    const w = setupWorld(missionAt("ww2", 0), 30);
+    for (const e of w.entities.filter((x) => x.team === "red" || x.kind === "barrel")) w.remove(e);
+    const t = w.layout.towers[0]!;
+    const f = flight(t, 0);
+    const z = (f.z0 + f.z1) / 2;
+    Object.assign(w.hero().place, { x: f.x1 + 0.8, y: 0, z });
+    for (const s of w.entities.filter((e) => e.kind === "soldier")) Object.assign(s.place, { x: f.x1 + 0.5, y: 0, z });
+    for (let i = 0; i < 10; i++) tick(w);
+    for (const s of w.entities.filter((e) => e.kind === "soldier")) {
+      const inside = s.place.x >= f.x0 && s.place.x <= f.x1 && s.place.z >= f.z0 && s.place.z <= f.z1;
+      if (inside) expect(s.place.y).toBeGreaterThanOrEqual(f.heightAt(s.place.z) - STEP);
+    }
   });
 
   it("a barrel is only opened by someone on its own floor", () => {
