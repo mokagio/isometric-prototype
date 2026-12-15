@@ -4,8 +4,9 @@ import type { FoodKind } from "./restaurant";
 import type { MascotKind } from "./thief";
 
 /**
- * The four mascots, all made up for this game: Big Bun the grinning burger,
- * Cluck the giant chicken, Frank the hot-dog clown, and Pizza Pete. They are
+ * The mascots, all made up for this game: Big Bun the grinning burger,
+ * his grandad Big Bun Senior, Cluck the giant chicken, Frank the hot-dog clown, Pizza Pete, three
+ * milkshakes, a packet of chips with eyes on its chips, Big Fat Cookie and Sundae Bob. They are
  * the cheerful kind of mascot gone a bit wrong in the dark: too tall, too many
  * teeth, eyes that glow. Built from primitives, as everything here is.
  */
@@ -16,6 +17,8 @@ const G = {
   sphere: new THREE.SphereGeometry(1, 18, 14),
   cone: new THREE.ConeGeometry(1, 1, 12),
   tri: new THREE.CylinderGeometry(1, 1, 1, 3),
+  cup: new THREE.CylinderGeometry(1, 0.72, 1, 18),
+  ring: new THREE.TorusGeometry(1, 0.12, 8, 24),
 };
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, scale: [number, number, number], at: [number, number, number] = [0, 0, 0], rot: [number, number, number] = [0, 0, 0]): THREE.Mesh {
@@ -36,9 +39,15 @@ export interface MascotModel {
   legR: THREE.Group;
   /** The glowing eyes, brighter when it is after you. */
   eyes: THREE.MeshBasicMaterial;
+  kind: MascotKind;
+  /** Chips that slide up out of the packet to look around. */
+  peekers: THREE.Group[];
 }
 
-const EYE: Record<MascotKind, number> = { bun: 0xff3a2a, cluck: 0xffd040, frank: 0x7aff5a, pete: 0xff7a1a, rumbles: 0xff1a1a };
+/** How much bigger Big Bun Senior is than Big Bun. */
+export const SENIOR_SIZE = 1.4;
+
+const EYE: Record<MascotKind, number> = { bun: 0xff3a2a, cluck: 0xffd040, frank: 0x7aff5a, pete: 0xff7a1a, vanilla: 0xff3ad0, strawberry: 0xff2a2a, chocolate: 0xffb020, chips: 0x40ffe0, cookie: 0x60a0ff, senior: 0xff3a2a, sundae: 0xa060ff, rumbles: 0xff1a1a };
 
 /** Rumble Burger's logo: a big purple R on a yellow badge. Drawn on a canvas, so there is no image file. */
 export function logoTexture(): THREE.Texture {
@@ -80,7 +89,7 @@ function eyesOn(face: THREE.Group, mat: THREE.MeshBasicMaterial, y: number, z: n
   }
 }
 
-function limbs(m: Omit<MascotModel, "eyes" | "root" | "body" | "head">, skin: THREE.Material, glove: THREE.Material, shoe: THREE.Material, hip: number, shoulder: number, width: number): void {
+function limbs(m: Omit<MascotModel, "eyes" | "root" | "body" | "head" | "peekers" | "kind">, skin: THREE.Material, glove: THREE.Material, shoe: THREE.Material, hip: number, shoulder: number, width: number): void {
   for (const [g, s] of [[m.legL, -1], [m.legR, 1]] as const) {
     g.position.set(s * width * 0.45, hip, 0);
     g.add(part(G.cyl, skin, [0.11, hip, 0.11], [0, -hip / 2, 0]));
@@ -107,8 +116,9 @@ export function mascotModel(kind: MascotKind): MascotModel {
   const m = { body, head, armL, armR, legL, legR };
   const glove = toon(0xf4f0e8);
   const shoe = toon(0x2a1a14);
+  const peekers: THREE.Group[] = [];
 
-  if (kind === "bun") {
+  if (kind === "bun" || kind === "senior") {
     const bun = toon(0xd89040);
     body.add(part(G.cyl, bun, [0.75, 0.35, 0.75], [0, 1.1, 0]));
     body.add(part(G.cyl, toon(0x5a2e16), [0.82, 0.25, 0.82], [0, 1.38, 0]));
@@ -121,6 +131,19 @@ export function mascotModel(kind: MascotKind): MascotModel {
     // The grin runs round the patty, like the burger itself is the mouth.
     grin(body, 1.38, 0.8, 0.9);
     limbs(m, toon(0x5a2e16), glove, shoe, 0.95, 1.35, 0.85);
+    if (kind === "senior") {
+      // Grandad: a second patty and a slice of cheese under the first, a grey moustache, bushy brows and round glasses.
+      body.add(part(G.cyl, toon(0x5a2e16), [0.8, 0.18, 0.8], [0, 1.2, 0]));
+      body.add(part(G.box, toon(0xf2c230), [1.5, 0.04, 1.5], [0, 1.29, 0], [0, 0.8, 0]));
+      const grey = toon(0xd8d4cc);
+      for (const s of [-1, 1]) {
+        head.add(part(G.sphere, grey, [0.2, 0.07, 0.08], [s * 0.15, 0.05, 0.74], [0, 0, s * -0.3]));
+        head.add(part(G.box, grey, [0.2, 0.05, 0.06], [s * 0.24, 0.53, 0.66], [0, 0, s * -0.25]));
+        head.add(part(G.ring, toon(0x2a2a2a), [0.19, 0.19, 0.19], [s * 0.24, 0.35, 0.7]));
+      }
+      head.add(part(G.box, toon(0x2a2a2a), [0.1, 0.02, 0.02], [0, 0.38, 0.75]));
+      root.scale.setScalar(SENIOR_SIZE);
+    }
   } else if (kind === "cluck") {
     const white = toon(0xf4f0e8);
     body.add(part(G.sphere, white, [0.6, 0.75, 0.55], [0, 1.4, 0]));
@@ -146,6 +169,91 @@ export function mascotModel(kind: MascotKind): MascotModel {
     eyesOn(head, eyes, 0.08, 0.24, 0.12, 0.07);
     grin(head, -0.13, 0.27, 0.32);
     limbs(m, toon(0xb8442a), glove, toon(0xd8382c), 0.85, 1.85, 0.5);
+  } else if (kind === "vanilla" || kind === "strawberry" || kind === "chocolate") {
+    const flavour = { vanilla: 0xf4ead0, strawberry: 0xf4a0b8, chocolate: 0x7a4426 }[kind];
+    const cup = toon(flavour);
+    body.add(part(G.cup, cup, [0.5, 0.95, 0.5], [0, 1.2, 0]));
+    body.add(part(G.cyl, toon(0xd8382c), [0.47, 0.12, 0.47], [0, 1.05, 0]));
+    body.add(part(G.cyl, toon(0xf4f0e8), [0.53, 0.06, 0.53], [0, 1.68, 0]));
+    head.position.set(0, 1.7, 0);
+    // Whipped cream piled up, a straw stuck in it at an angle, and a cherry on top.
+    const cream = toon(0xfaf6ee);
+    for (const [x, y, z, r] of [[0, 0.08, 0, 0.45], [0.05, 0.3, 0.02, 0.32], [-0.02, 0.48, 0, 0.2]] as const) head.add(part(G.sphere, cream, [r, r * 0.6, r], [x, y, z]));
+    head.add(part(G.cyl, toon(0xd8382c), [0.04, 0.9, 0.04], [0.22, 0.45, -0.1], [0, 0, -0.3]));
+    head.add(part(G.sphere, toon(0xc8101a), [0.1, 0.1, 0.1], [0, 0.66, 0]));
+    head.add(part(G.cyl, toon(0x3a6a20), [0.01, 0.14, 0.01], [0.03, 0.79, 0], [0, 0, -0.3]));
+    if (kind === "chocolate") for (let i = 0; i < 5; i++) head.add(part(G.sphere, toon(0x4a2412), [0.06, 0.1, 0.03], [Math.sin(i * 1.3) * 0.42, 0.02, Math.cos(i * 1.3) * 0.42]));
+    eyesOn(body, eyes, 1.42, 0.45, 0.17, 0.1);
+    grin(body, 1.2, 0.43, 0.42);
+    limbs(m, cup, glove, shoe, 0.8, 1.45, 0.5);
+  } else if (kind === "chips") {
+    // A packet with three chips poking out of the top, each one with an eye on its end.
+    const bag = toon(0xf2c230);
+    body.add(part(G.box, bag, [0.9, 1.1, 0.35], [0, 1.3, 0]));
+    body.add(part(G.sphere, bag, [0.42, 0.5, 0.12], [0, 1.3, 0.16]));
+    body.add(part(G.box, toon(0xd8382c), [0.92, 0.22, 0.37], [0, 1.45, 0]));
+    for (const y of [0.72, 1.86]) body.add(part(G.box, toon(0xc89a20), [0.94, 0.08, 0.2], [0, y, 0]));
+    head.position.set(0, 1.8, 0);
+    const chip = toon(0xf2d070);
+    for (const [x, tilt, h] of [[-0.25, 0.35, 0.55], [0, -0.05, 0.7], [0.25, -0.4, 0.5]] as const) {
+      const p = new THREE.Group();
+      p.position.set(x, 0, 0);
+      p.rotation.z = tilt;
+      p.add(part(G.sphere, chip, [0.13, h / 2, 0.025], [0, h / 2, 0]));
+      p.add(part(G.sphere, toon(0x101010), [0.09, 0.09, 0.05], [0, h - 0.04, 0.03]));
+      p.add(part(G.sphere, eyes, [0.05, 0.05, 0.04], [0, h - 0.04, 0.06]));
+      head.add(p);
+      peekers.push(p);
+    }
+    grin(body, 1.05, 0.29, 0.5);
+    limbs(m, toon(0xc89a20), glove, shoe, 0.72, 1.55, 0.5);
+  } else if (kind === "cookie") {
+    // A giant sandwich cookie standing on its edge, with so much cream it squishes out round the rim.
+    const biscuit = toon(0x2a1810);
+    head.position.set(0, 1.55, 0);
+    for (const z of [0.34, -0.34]) head.add(part(G.cyl, biscuit, [0.8, 0.16, 0.8], [0, 0, z], [Math.PI / 2, 0, 0]));
+    head.add(part(G.cyl, toon(0xf6f2e8), [0.88, 0.52, 0.88], [0, 0, 0], [Math.PI / 2, 0, 0]));
+    // A ring of bumps pressed into the front, and a bumpy edge all round.
+    const bump = toon(0x3a2418);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      head.add(part(G.sphere, bump, [0.06, 0.06, 0.03], [Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.43]));
+      for (const z of [0.34, -0.34]) head.add(part(G.sphere, biscuit, [0.09, 0.09, 0.09], [Math.cos(a) * 0.8, Math.sin(a) * 0.8, z]));
+    }
+    eyesOn(head, eyes, 0.2, 0.43, 0.24, 0.12);
+    grin(head, -0.2, 0.44, 0.6);
+    limbs(m, biscuit, glove, shoe, 0.8, 1.55, 0.85);
+  } else if (kind === "sundae") {
+    // Sundae Bob: a glass dish on a stem, two scoops with his face on the bottom one, chocolate sauce,
+    // sprinkles, cream and a cherry, a wafer stuck in the side, and a bow tie, because he's Bob.
+    const glass = toon(0xcfe6ee);
+    body.add(part(G.cyl, glass, [0.32, 0.05, 0.32], [0, 0.8, 0]));
+    body.add(part(G.cyl, glass, [0.07, 0.28, 0.07], [0, 0.95, 0]));
+    body.add(part(G.cup, glass, [0.55, 0.45, 0.55], [0, 1.3, 0]));
+    for (const s of [-1, 1]) body.add(part(G.cone, toon(0xd8382c), [0.1, 0.18, 0.05], [s * 0.1, 1.2, 0.5], [0, 0, s * Math.PI / 2]));
+    body.add(part(G.sphere, toon(0xd8382c), [0.05, 0.05, 0.05], [0, 1.2, 0.52]));
+    head.position.set(0, 1.5, 0);
+    head.add(part(G.sphere, toon(0xf4a0b8), [0.48, 0.42, 0.48], [0, 0.18, 0]));
+    head.add(part(G.sphere, toon(0x6a3a20), [0.36, 0.32, 0.36], [0, 0.62, 0]));
+    const sauce = toon(0x3a1a0c);
+    head.add(part(G.sphere, sauce, [0.34, 0.08, 0.34], [0, 0.82, 0]));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.5;
+      head.add(part(G.sphere, sauce, [0.06, 0.16, 0.06], [Math.sin(a) * 0.3, 0.68, Math.cos(a) * 0.3]));
+    }
+    const colours = [0xff4a4a, 0x4ad8ff, 0xffe040, 0x6aff6a, 0xff80e0];
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.4;
+      const r = 0.08 + (i % 3) * 0.07;
+      head.add(part(G.box, toon(colours[i % colours.length]!), [0.06, 0.015, 0.015], [Math.sin(a) * r, 0.88, Math.cos(a) * r], [0, a, 0]));
+    }
+    head.add(part(G.sphere, toon(0xfaf6ee), [0.18, 0.12, 0.18], [0, 0.93, 0]));
+    head.add(part(G.sphere, toon(0xc8101a), [0.09, 0.09, 0.09], [0, 1.08, 0]));
+    head.add(part(G.cyl, toon(0x3a6a20), [0.01, 0.12, 0.01], [0.03, 1.2, 0], [0, 0, -0.3]));
+    head.add(part(G.box, toon(0xe8c070), [0.12, 0.45, 0.04], [-0.3, 0.6, -0.1], [0, 0, 0.4]));
+    eyesOn(head, eyes, 0.3, 0.38, 0.17, 0.1);
+    grin(head, 0.06, 0.44, 0.42);
+    limbs(m, glass, glove, shoe, 0.8, 1.35, 0.6);
   } else if (kind === "rumbles") {
     // Rumble Burger's clown: a striped suit, a ruff, the R on his chest, and a painted face that has cracked.
     const purple = toon(0x5a1a7a);
@@ -190,7 +298,7 @@ export function mascotModel(kind: MascotKind): MascotModel {
     grin(body, 1.45, 0.17, 0.4);
     limbs(m, toon(0xc8823a), glove, shoe, 0.8, 1.6, 0.45);
   }
-  return { root, body, head, armL, armR, legL, legR, eyes };
+  return { root, body, head, armL, armR, legL, legR, eyes, kind, peekers };
 }
 
 /** A stiff, jerky walk, arms out in front, like something that should not be walking at all. */
@@ -205,7 +313,9 @@ export function poseMascot(m: MascotModel, t: number, speed: number, angry: bool
   // A twitch of the head, now and then.
   m.head.rotation.z = Math.sin(t * 13) > 0.97 ? 0.35 : Math.sin(t * 0.7) * 0.08;
   m.body.position.y = Math.abs(step) * 0.05 * k;
-  m.eyes.color.setScalar(1);
+  // Each chip ducks into the packet and pops back up on its own beat; angry, they stay right out.
+  m.peekers.forEach((p, i) => (p.position.y = angry ? 0.1 : -0.45 + Math.max(0, Math.sin(t * 1.3 + i * 2.1)) * 0.5));
+  m.eyes.color.setHex(EYE[m.kind]);
   m.eyes.color.multiplyScalar(angry ? 1 : 0.55 + Math.sin(t * 2) * 0.1);
 }
 

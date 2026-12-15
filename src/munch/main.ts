@@ -128,7 +128,7 @@ let scareAt = -1;
 let scarer: MascotModel | null = null;
 let scarerKind: MascotKind = "bun";
 /** How high each mascot's face is, so the scare puts it right in front of your eyes. */
-const FACE: Record<MascotKind, number> = { bun: 1.95, cluck: 2.3, frank: 2.5, pete: 1.85, rumbles: 2.5 };
+const FACE: Record<MascotKind, number> = { bun: 1.95, cluck: 2.3, frank: 2.5, pete: 1.85, vanilla: 1.45, strawberry: 1.45, chocolate: 1.45, chips: 2.4, cookie: 1.75, senior: 2.75, sundae: 1.8, rumbles: 2.5 };
 let peekModel: MascotModel | null = null;
 let peekLeft = 0;
 let flicker = 0;
@@ -226,7 +226,7 @@ function finish(won: boolean, title: string, lines: string[], next: string, next
   );
 }
 
-const NAMES: Record<MascotKind, string> = { bun: "Big Bun", cluck: "Cluck", frank: "Frank", pete: "Pizza Pete", rumbles: "Rumbles" };
+const NAMES: Record<MascotKind, string> = { bun: "Big Bun", cluck: "Cluck", frank: "Frank", pete: "Pizza Pete", vanilla: "Vanilla Shake", strawberry: "Strawberry Shake", chocolate: "Chocolate Shake", chips: "Chip Packet", cookie: "Big Fat Cookie", senior: "Big Bun Senior", sundae: "Sundae Bob", rumbles: "Rumbles" };
 
 // ---------------------------------------------------------------------------
 // Reacting

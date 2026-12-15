@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pushOut } from "../army/missions";
 import { booAt, DOOR, MASCOT_SPEED, newCatch, nightAt, stepCatch, TOUCH, type CatchGame, type CatchInput } from "./catcher";
 import { cellOf, distances, HALF_L, layoutRestaurant, openCells } from "./restaurant";
-import { CATCH, CLOWN_LEVEL, FOV, LEVELS, levelAt, mascotSpeed, newThief, RUN, sees, stepThief, thiefOffer, type ThiefGame, type ThiefInput } from "./thief";
+import { CATCH, CLOWN_LEVEL, FOV, LEVELS, MASCOTS, levelAt, mascotSpeed, newThief, RUN, sees, stepThief, thiefOffer, type ThiefGame, type ThiefInput } from "./thief";
 
 const STILL: ThiefInput = { move: { x: 0, z: 0 }, yaw: Math.PI, act: false };
 const run = (g: ThiefGame, seconds: number, input = STILL): void => {
@@ -61,6 +61,12 @@ describe("levels", () => {
       expect(b.need).toBeLessThanOrEqual(b.food);
     }
     expect(levelAt(LEVELS - 1).mascots).toBeGreaterThan(levelAt(0).mascots);
+  });
+
+  it("every everyday mascot walks in once before any of them comes back", () => {
+    for (const k of ["vanilla", "strawberry", "chocolate", "chips", "cookie", "senior", "sundae"] as const) expect(MASCOTS).toContain(k);
+    const dealt = Array.from({ length: LEVELS }, (_, n) => (n === CLOWN_LEVEL ? [] : newThief(n).mascots.map((m) => m.kind))).flat();
+    expect(dealt.slice(0, MASCOTS.length)).toEqual(MASCOTS);
   });
 
   it("one of the first few levels is Rumbles the clown's, alone, and he can still be outrun", () => {

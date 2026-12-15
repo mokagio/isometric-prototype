@@ -26,9 +26,9 @@ export const PEEK_MAX = 36;
 
 export const POINTS: Record<FoodKind, number> = { burger: 100, fries: 50, nuggets: 75, shake: 60, hotdog: 80, pizza: 90 };
 
-export type MascotKind = "bun" | "cluck" | "frank" | "pete" | "rumbles";
+export type MascotKind = "bun" | "cluck" | "frank" | "pete" | "vanilla" | "strawberry" | "chocolate" | "chips" | "cookie" | "senior" | "sundae" | "rumbles";
 /** The everyday mascots, who take turns; Rumbles the clown only comes out on his own level. */
-export const MASCOTS: MascotKind[] = ["bun", "cluck", "frank", "pete"];
+export const MASCOTS: MascotKind[] = ["bun", "cluck", "frank", "pete", "vanilla", "strawberry", "chocolate", "chips", "cookie", "senior", "sundae"];
 /** Level 3 belongs to Rumbles, Rumble Burger's clown: just you and him. */
 export const CLOWN_LEVEL = 2;
 
@@ -126,13 +126,21 @@ export interface ThiefInput {
   act: boolean;
 }
 
+/** Where level n starts in `MASCOTS`: each level deals on from where the one before stopped, so nobody comes back until everyone has had a turn. */
+export function firstMascot(n: number): number {
+  let dealt = 0;
+  for (let k = 0; k < n; k++) if (!levelAt(k).clown) dealt += levelAt(k).mascots;
+  return dealt;
+}
+
 export function newThief(n: number): ThiefGame {
   const level = levelAt(n);
   const place = layoutRestaurant();
   place.exit.h = 3.2;
+  const first = firstMascot(n);
   const mascots: Mascot[] = Array.from({ length: level.mascots }, (_, i) => {
     const d = level.clown ? place.dens[3]! : place.dens[i % place.dens.length]!;
-    return { kind: level.clown ? ("rumbles" as const) : MASCOTS[(i + n) % MASCOTS.length]!, x: d.x, z: d.z, yaw: 0, moving: false, mind: "patrol" as Mind, goal: null, next: (i * 3) % place.patrol.length, searching: 0, sawHide: null };
+    return { kind: level.clown ? ("rumbles" as const) : MASCOTS[(first + i) % MASCOTS.length]!, x: d.x, z: d.z, yaw: 0, moving: false, mind: "patrol" as Mind, goal: null, next: (i * 3) % place.patrol.length, searching: 0, sawHide: null };
   });
   return {
     level,
