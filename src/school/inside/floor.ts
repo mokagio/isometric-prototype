@@ -3,8 +3,8 @@
  * The corridors run round a square, with classrooms off the outside and the
  * middle of it. You come in at the front, on the south side; three locked
  * doors split the square into parts, one just past each of three corners, and
- * the stairs close the square in the fourth. The upper floors are not
- * reachable: this is all of the school there is to run around in.
+ * a wall closes the square in the fourth, where the last corridor ends at the
+ * door to the cafeteria. There is only the one floor.
  *
  * Cell (i, j) spans x i..i+1 and z j..j+1, so its centre is (i + 0.5, j + 0.5).
  */
@@ -23,9 +23,7 @@ export type Cell =
   | "2"
   | "3"
   /** The front doors, which lead back out to the playground. */
-  | "E"
-  /** The stairs up, roped off. */
-  | "s";
+  | "E";
 
 export const W = 64;
 export const H = 64;
@@ -50,10 +48,8 @@ export const LOCKED: readonly LockedDoor[] = [
   { cells: line("z", 12, 15, 47), axis: "z", through: { x: -1, z: 0 } },
   { cells: line("x", 12, 15, 16), axis: "x", through: { x: 0, z: 1 } },
 ];
-/** Where the square would close, a wall behind the stairs. */
+/** Where the square would close: the wall at the end of the last corridor. */
 export const CLOSE = line("x", 12, 15, 47);
-/** The stairs climb south down the last corridor, from this row to the wall. */
-export const STAIRS_Z = 41;
 
 function line(axis: Axis, a0: number, a1: number, at: number): Array<{ x: number; z: number }> {
   const out: Array<{ x: number; z: number }> = [];
@@ -104,10 +100,43 @@ export const ROOMS: readonly Room[] = [
   room("Class 5", 2, 17, 30, 1, 10, "s", true),
   room("Class 6", 2, 32, 45, 1, 10, "s", true),
   room("Library", 2, 21, 42, 17, 26, "n", false),
-  // The west side, where the stairs are.
+  // The west side, where the cafeteria is.
   room("Class 7", 3, 1, 10, 18, 28, "e", true),
   room("Class 8", 3, 1, 10, 30, 39, "e", true),
 ];
+
+/**
+ * The cafeteria, off the end of the last corridor: tables in the dining hall,
+ * a serving counter across it, and the chef's kitchen behind, reached round
+ * the counter's west end.
+ */
+export const CAFE: Room = { name: "Cafeteria", part: 3, x0: 1, x1: 10, z0: 41, z1: 61, face: "e", door: line("z", 44, 45, 11), outer: true };
+/** The serving counter: the kitchen is everything south of it. */
+export const COUNTER = line("x", 3, 10, 54);
+/** Long dinner tables, running east to west. */
+export const TABLES = [43, 47, 51].flatMap((z) => line("x", 2, 8, z));
+/** The stove along the kitchen's back wall. */
+export const STOVE = line("x", 2, 9, 61);
+/** The worktop in the middle of the kitchen, with the chef's tray of cookies on it. */
+export const WORKTOP = line("x", 7, 9, 57);
+export const COOKIES = { x: 8.5, z: 56.6 };
+/** Where the chef stands stirring, his back to the room. */
+export const CHEF_STOVE = { x: 5.5, z: 60.3 };
+/** Just outside the cafeteria door, where the chef puts out anyone he catches. */
+export const CAFE_OUT = { x: 13.6, z: 45, yaw: 0 };
+
+/** Anywhere in the cafeteria, its doorway included. */
+export function inCafe(x: number, z: number): boolean {
+  const i = Math.floor(x);
+  const j = Math.floor(z);
+  if (CAFE.door.some((c) => c.x === i && c.z === j)) return true;
+  return i >= CAFE.x0 && i <= CAFE.x1 && j >= CAFE.z0 && j <= CAFE.z1;
+}
+
+/** Behind the counter, where only the chef belongs. */
+export function inKitchen(x: number, z: number): boolean {
+  return inCafe(x, z) && Math.floor(z) > COUNTER[0]!.z;
+}
 
 export const SCIENCE = ROOMS.find((r) => r.name === "Science")!;
 /** The sink and the pot of soil against the science lab's west wall, where mud is made. */
@@ -174,7 +203,6 @@ export function plan(): Cell[][] {
   }
   LOCKED.forEach((d, i) => d.cells.forEach((c) => set(c, String(i + 1) as Cell)));
   for (const c of CLOSE) set(c, "#");
-  for (let z = STAIRS_Z; z < CLOSE[0]!.z; z++) for (let x = RING.x0; x < RING.x0 + RING.width; x++) g[z]![x] = "s";
   for (const c of FRONT_DOOR) set(c, "E");
   for (const r of ROOMS) {
     for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) g[z]![x] = ".";
@@ -182,6 +210,9 @@ export function plan(): Cell[][] {
     for (const d of deskCells(r)) set(d, "d");
   }
   for (const c of SINK) set(c, "d");
+  for (let z = CAFE.z0; z <= CAFE.z1; z++) for (let x = CAFE.x0; x <= CAFE.x1; x++) g[z]![x] = ".";
+  for (const c of CAFE.door) set(c, "o");
+  for (const c of [...COUNTER, ...TABLES, ...STOVE, ...WORKTOP]) set(c, "d");
   return g;
 }
 
@@ -210,7 +241,7 @@ export function walkable(floor: Floor, i: number, j: number): boolean {
 export function inRoom(x: number, z: number): Room | null {
   const i = Math.floor(x);
   const j = Math.floor(z);
-  return ROOMS.find((r) => i >= r.x0 && i <= r.x1 && j >= r.z0 && j <= r.z1) ?? null;
+  return [...ROOMS, CAFE].find((r) => i >= r.x0 && i <= r.x1 && j >= r.z0 && j <= r.z1) ?? null;
 }
 
 /** Whether a point is out in the square of corridors rather than in a classroom. */
@@ -222,7 +253,7 @@ export function inCorridor(x: number, z: number): boolean {
   return i >= RING.x0 && i <= RING.x1 && j >= RING.z0 && j <= RING.z1 && !inner;
 }
 
-/** Which part of the square a point is in: 0 at the front, then round past each locked door to 3, where the stairs are. */
+/** Which part of the square a point is in: 0 at the front, then round past each locked door to 3, where the cafeteria is. */
 export function partAt(x: number, z: number): number {
   const r = inRoom(x, z);
   if (r) return r.part;
@@ -429,11 +460,11 @@ export function pagePlaces(): Page[] {
   return out;
 }
 
-/** Whether the camera can sit over a cell: anywhere you can walk but a doorway, and over the desks, which are low. */
+/** Whether the camera can sit over a cell: anywhere you can walk but a doorway, and over the desks, which are low — but not the kitchen's counter and stove, which aren't. */
 export function cameraFits(floor: Floor, x: number, z: number): boolean {
   const i = Math.floor(x);
   const j = Math.floor(z);
   const c = cellAt(floor, i, j);
-  if (c === "o") return false;
+  if (c === "o" || [...COUNTER, ...STOVE].some((k) => k.x === i && k.z === j)) return false;
   return walkable(floor, i, j) || c === "d";
 }

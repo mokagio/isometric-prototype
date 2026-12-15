@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  CAFE,
+  CAFE_OUT,
+  CHEF_STOVE,
+  COOKIES,
+  inCafe,
+  inKitchen,
   canSee,
   FRIEND_SPOT,
   KEY_SPOT,
@@ -21,12 +27,12 @@ import {
   ROOMS,
   SCIENCE,
   START,
-  STAIRS_Z,
   TEACHERS,
   W,
   walkable,
 } from "./floor";
-import { advanceHall, angry, decodeHall, freshHall, friendLines, goalText, takePage, teacherLines, type Hall, type HallEvent } from "./hall";
+import { CHEF_CATCH, CHEF_FEEL, CHEF_SPEED, GLARE_TIME, makeChef, STIR_TIME, updateChef, type Chef, type ChefEvent, type Kid } from "./chef";
+import { advanceHall, angry, bankCookie, decodeHall, freshHall, friendLines, goalText, takePage, teacherLines, type Hall, type HallEvent } from "./hall";
 import { AFTER_CATCH_CALM, ALERT_TIME, JANITOR_SPEED, LOSE_TIME, makeJanitor, MOP_SPEED, updateJanitor, WAIT_GAP, type Seen } from "./janitor";
 import { makeWalker, wander } from "./wander";
 
@@ -38,7 +44,7 @@ const seeded = (s = 1): (() => number) => {
 const PAGE_LIST = pagePlaces();
 
 describe("the ground floor", () => {
-  it("is a square of corridors you can walk all the way round with every door open, but for the stairs", () => {
+  it("is a square of corridors you can walk all the way round with every door open, but for the wall by the cafeteria", () => {
     const floor = makeFloor(3);
     const reach = distances(floor, START.x, START.z);
     // Each corner of the square.
@@ -49,8 +55,8 @@ describe("the ground floor", () => {
     ]) {
       expect(at(reach, c), `${c.x},${c.z}`).toBeGreaterThan(0);
     }
-    // The stairs close the square: from the foot of the stairs, the corner just past them is the whole way round.
-    const west = distances(floor, RING.x0 + 1.5, STAIRS_Z - 2);
+    // A wall closes the square: from the end of the last corridor, the corner just past it is the whole way round.
+    const west = distances(floor, RING.x0 + 1.5, 46.5);
     expect(at(west, { x: RING.x0 + 1.5, z: RING.z1 - 1 })).toBeGreaterThan(100);
   });
 
@@ -81,11 +87,23 @@ describe("the ground floor", () => {
     expect(at(distances(makeFloor(0), START.x, START.z), MUD_SPOT)).toBeGreaterThan(0);
   });
 
-  it("only ever has the one floor: the stairs are roped off", () => {
-    const floor = makeFloor(3);
-    expect(walkable(floor, RING.x0 + 1, STAIRS_Z)).toBe(false);
-    const p = pushOut(floor, RING.x0 + 2, STAIRS_Z + 0.2, 0.3);
-    expect(p.z).toBeLessThanOrEqual(STAIRS_Z - 0.3 + 1e-9);
+  it("ends the last corridor at the cafeteria door, with the chef's cookies through the kitchen behind its counter", () => {
+    const floor = makeFloor();
+    const reach = distances(floor, START.x, START.z);
+    const door = centreOf(CAFE.door);
+    expect(at(reach, door)).toBeGreaterThan(0);
+    expect(partAt(door.x - 2, door.z)).toBe(3);
+    expect(Math.abs(door.z - 46.5)).toBeLessThan(4);
+    expect(inCafe(CAFE_OUT.x, CAFE_OUT.z)).toBe(false);
+    expect(walkable(floor, Math.floor(CAFE_OUT.x), Math.floor(CAFE_OUT.z))).toBe(true);
+    for (const p of [CHEF_STOVE, { x: COOKIES.x, z: COOKIES.z - 0.6 }]) {
+      expect(inKitchen(p.x, p.z), `${p.x},${p.z}`).toBe(true);
+      expect(at(reach, p), `${p.x},${p.z}`).toBeGreaterThan(0);
+    }
+    // The counter is in the way: the kitchen is further round than straight across it.
+    const fromHall = distances(floor, COOKIES.x, 52.5);
+    expect(at(fromHall, { x: COOKIES.x, z: 55.5 })).toBeGreaterThan(5);
+    expect(pushOut(floor, RING.x0 + 2, 47.2, 0.3).z).toBeLessThanOrEqual(47 - 0.3 + 1e-9);
   });
 
   it("reaches every classroom from its part", () => {
@@ -141,7 +159,7 @@ describe("the story inside", () => {
 
   it("doesn't need a single bonus page to hand the homework in", () => {
     const h = play(freshHall(), "makeMud", "spotted", "talkSam", "takeKey", "openLocker", "give");
-    expect(h).toEqual({ step: "done", found: [] });
+    expect(h).toEqual({ step: "done", found: [], cookies: 0 });
     expect(goalText(h, PAGES)).toMatch(/0 of 10/);
   });
 
@@ -164,7 +182,9 @@ describe("the story inside", () => {
   });
 
   it("reads back a save, forgets muddy shoes, and starts over on a broken one", () => {
-    expect(decodeHall(JSON.stringify({ step: "locker", found: [1, 2, 2, 99] }), PAGES)).toEqual({ step: "locker", found: [1, 2] });
+    expect(decodeHall(JSON.stringify({ step: "locker", found: [1, 2, 2, 99], cookies: 3 }), PAGES)).toEqual({ step: "locker", found: [1, 2], cookies: 3 });
+    expect(decodeHall(JSON.stringify({ step: "locker", found: [], cookies: -2 }), PAGES).cookies).toBe(0);
+    expect(decodeHall(JSON.stringify({ step: "locker", found: [] }), PAGES).cookies).toBe(0);
     expect(decodeHall(JSON.stringify({ step: "track", found: [] }), PAGES).step).toBe("mud");
     expect(decodeHall(JSON.stringify({ opened: 2, step: "unlock" }), PAGES)).toEqual(freshHall());
     expect(decodeHall("{nope", PAGES)).toEqual(freshHall());
@@ -243,6 +263,78 @@ describe("the janitor", () => {
     expect(events).not.toContain("caught");
     expect(events).toContain("wait");
     expect(Math.hypot(j.x - t.x, j.z - t.z)).toBeGreaterThan(WAIT_GAP - 0.5);
+  });
+});
+
+describe("the chef", () => {
+  const run = (c: Chef, secs: number, kid: Kid, rand = seeded()): ChefEvent[] => {
+    const floor = makeFloor();
+    const all: ChefEvent[] = [];
+    for (let t = 0; t < secs; t += 0.02) all.push(...updateChef(c, 0.02, floor, kid, rand));
+    return all;
+  };
+  const byCookies: Kid = { x: COOKIES.x, z: COOKIES.z - 0.8, cookie: false };
+
+  it("stirs with his back turned, so you can sneak up to his cookies", () => {
+    const c = makeChef();
+    expect(run(c, STIR_TIME[0] - 0.1, byCookies)).toEqual([]);
+    expect(run(c, 0.5, { ...byCookies, cookie: true })).toEqual([]);
+  });
+
+  it("hears you right behind him, back turned or not", () => {
+    const c = makeChef();
+    expect(run(c, 0.1, { x: c.x, z: c.z - CHEF_FEEL + 0.2, cookie: false })).toEqual(["spotKitchen"]);
+  });
+
+  it("turns round now and then, and spots a kid in his kitchen", () => {
+    const c = makeChef();
+    expect(run(c, STIR_TIME[0] + 1, byCookies)).toEqual(["spotKitchen"]);
+  });
+
+  it("minds nobody in the dining hall with empty hands, but chases a cookie anywhere in there", () => {
+    const hall: Kid = { x: 6.5, z: 49.5, cookie: false };
+    const c = makeChef();
+    c.state = "glare";
+    expect(run(c, GLARE_TIME - 0.1, hall)).toEqual([]);
+    expect(run(c, 0.1, { ...hall, cookie: true })).toEqual(["spotCookie"]);
+  });
+
+  it("catches a kid who stands still, then heads back to his stove", () => {
+    const c = makeChef();
+    c.state = "chase";
+    const floor = makeFloor();
+    const kid: Kid = { x: 9.5, z: 49.5, cookie: true };
+    let caughtAt = -1;
+    for (let t = 0; t < 6 && caughtAt < 0; t += 0.02) if (updateChef(c, 0.02, floor, kid, seeded()).includes("caught")) caughtAt = t;
+    expect(caughtAt).toBeGreaterThan(0);
+    expect(c.state).toBe("home");
+  });
+
+  it("is slower than you, and gives up at the door, going back to his stove", () => {
+    expect(CHEF_SPEED).toBeLessThan(5.6);
+    const c = makeChef();
+    c.state = "chase";
+    expect(run(c, 0.1, { x: CAFE_OUT.x, z: CAFE_OUT.z, cookie: true })).toEqual(["out"]);
+    run(c, 20, { x: CAFE_OUT.x, z: CAFE_OUT.z, cookie: false });
+    expect(["stir", "glare"]).toContain(c.state as string);
+    expect(Math.hypot(c.x - CHEF_STOVE.x, c.z - CHEF_STOVE.z)).toBeLessThan(1);
+  });
+
+  it("never follows you out of the cafeteria", () => {
+    const c = makeChef();
+    c.state = "chase";
+    const kid: Kid = { x: 9.5, z: 44.5, cookie: true };
+    for (let t = 0; t < 4; t += 0.02) {
+      updateChef(c, 0.02, makeFloor(), kid, seeded());
+      kid.x = Math.min(14, kid.x + 0.02 * 5.6);
+      expect(inCafe(c.x, c.z)).toBe(true);
+    }
+    expect(c.x).toBeLessThan(CAFE.x1 + 2);
+    expect(CHEF_CATCH).toBeLessThan(1);
+  });
+
+  it("counts every cookie got out past him", () => {
+    expect(bankCookie(bankCookie(freshHall())).cookies).toBe(2);
   });
 });
 

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Batch } from "../../gods/batch";
-import { cellAt, centreOf, deskCells, FRONT_DOOR, H, inCorridor, LOCKED, partAt, RING, ROOMS, SINK, STAIRS_Z, W, walkable, type Floor, type LockedDoor, type Room } from "./floor";
+import { CAFE, cellAt, centreOf, CLOSE, COOKIES, COUNTER, deskCells, FRONT_DOOR, H, inCafe, inCorridor, inKitchen, LOCKED, partAt, RING, ROOMS, SINK, STOVE, TABLES, W, walkable, WORKTOP, type Floor, type LockedDoor, type Room } from "./floor";
 
 export const CEILING = 3.4;
 const DOOR_TOP = 2.9;
@@ -25,13 +25,15 @@ const C = {
   board: 0xf8f8f4,
   frame: 0x8a8a92,
   trim: 0xfaf6ea,
-  step: 0xb0aaa0,
-  nosing: 0x5a5a62,
-  rope: 0xc8261e,
   brass: 0xd8a843,
+  cafeRed: 0xc8443a,
+  cafeTile: 0xf4efe4,
+  kitchenTile: 0xe4ecee,
+  kitchenGrout: 0xc8d4d8,
+  chrome: 0xc4c8d0,
 };
 
-/** One colour for each part of the square, and for the door at its end: blue, green, red; the stairs' part is purple. */
+/** One colour for each part of the square, and for the door at its end: blue, green, red; the cafeteria's part is purple. */
 export const PART_COLOURS = [0x2f6fb5, 0x3f9a3a, 0xd8382c, 0x8a4ab8];
 const LOCKERS = [0x4a7ac0, 0x5aae4a, 0xe0584a, 0x9a6ac8];
 const CHAIRS = [0xd8382c, 0x2f6fb5, 0xf2c230, 0x3f9a3a, 0x8a4ab8];
@@ -50,6 +52,8 @@ export interface Building {
   /** Each locked door's two leaves. */
   doors: Array<[Leaf, Leaf]>;
   padlocks: THREE.Object3D[];
+  /** The cookies on the chef's tray, one of which goes missing while you hold it. */
+  cookies: THREE.Object3D[];
 }
 
 export function buildSchool(floor: Floor): Building {
@@ -64,7 +68,7 @@ export function buildSchool(floor: Floor): Building {
   science(b);
   lockers(b, floor);
   entrance(b, glow);
-  stairs(b);
+  cafeteria(b, glow);
 
   root.add(b.build({ fog: false, shadows: false }));
   const lit = glow.build({ fog: false, shadows: false });
@@ -81,7 +85,11 @@ export function buildSchool(floor: Floor): Building {
     doors.push(built.leaves);
     padlocks.push(built.padlock);
   });
-  root.add(sign("UPSTAIRS", "Coming soon!", 0x8a4ab8, RING.x0 + RING.width / 2, 1.5, STAIRS_Z - 0.3, Math.PI));
+  const cafeDoor = centreOf(CAFE.door);
+  root.add(sign("CAFETERIA", "", PART_COLOURS[3]!, cafeDoor.x + 0.53, 3.0, cafeDoor.z, Math.PI / 2, 0.4));
+  root.add(sign("CAFETERIA", "this way", PART_COLOURS[3]!, RING.x0 + RING.width / 2, 2.5, CLOSE[0]!.z - 0.03, Math.PI));
+  root.add(sign("NO KIDS", "IN MY KITCHEN!", 0xd8382c, 6.5, 0.5, COUNTER[0]!.z - 0.03, Math.PI, 0.5));
+  const cookies = cookieTray(root);
   const front = centreOf(FRONT_DOOR);
   root.add(sign("EXIT", "Playground", 0x2a9a4a, front.x, 3.1, front.z - 0.56, Math.PI));
   // A name over every classroom door, facing the corridor.
@@ -90,7 +98,7 @@ export function buildSchool(floor: Floor): Building {
     const c = centreOf(r.door);
     root.add(sign(r.name.toUpperCase(), "", PART_COLOURS[r.part]!, c.x + f.x * 0.53, 3.0, c.z + f.z * 0.53, Math.atan2(f.x, f.z), 0.4));
   }
-  return { root, doors, padlocks };
+  return { root, doors, padlocks, cookies };
 }
 
 /** Wall cells in runs along each row, each a painted lower band, plain plaster above and a skirting board. Solid rock nobody can see is skipped. */
@@ -125,7 +133,9 @@ function floors(b: Batch, floor: Floor): void {
       const c = cellAt(floor, i, j);
       if (c === "#") continue;
       const hall = inCorridor(i + 0.5, j + 0.5) || c === "E";
-      const colour = hall ? ((i + j) % 2 ? C.lino : C.linoDark) : j % 2 ? C.wood : C.woodDark;
+      const kitchen = inKitchen(i + 0.5, j + 0.5);
+      const cafe = c !== "o" && inCafe(i + 0.5, j + 0.5);
+      const colour = kitchen ? ((i + j) % 2 ? C.kitchenTile : C.kitchenGrout) : cafe ? ((i + j) % 2 ? C.cafeRed : C.cafeTile) : hall ? ((i + j) % 2 ? C.lino : C.linoDark) : j % 2 ? C.wood : C.woodDark;
       b.add(G.box, colour, { x: i + 0.5, y: -0.05, z: j + 0.5 }, {}, { x: 1, y: 0.1, z: 1 });
     }
   }
@@ -138,7 +148,7 @@ function floors(b: Batch, floor: Floor): void {
   stripe(0, s.x0, s.z1, s.x1, s.z1);
   stripe(1, s.x1, s.z0, s.x1, LOCKED[0]!.cells[0]!.z - 0.6);
   stripe(2, LOCKED[1]!.cells[0]!.x - 0.6, s.z0, s.x0, s.z0);
-  stripe(3, s.x0, LOCKED[2]!.cells[0]!.z + 1.6, s.x0, STAIRS_Z - 1);
+  stripe(3, s.x0, LOCKED[2]!.cells[0]!.z + 1.6, s.x0, CLOSE[0]!.z - 1.5);
 }
 
 function ceiling(b: Batch, glow: Batch): void {
@@ -152,7 +162,7 @@ function ceiling(b: Batch, glow: Batch): void {
     glow.add(G.box, 0xfffbea, { x: RING.x0 + mid, y: CEILING - 0.01, z: a }, {}, { x: 0.5, y: 0.02, z: 2.4 });
     glow.add(G.box, 0xfffbea, { x: RING.x1 + 1 - mid, y: CEILING - 0.01, z: a }, {}, { x: 0.5, y: 0.02, z: 2.4 });
   }
-  for (const r of ROOMS) {
+  for (const r of [...ROOMS, CAFE]) {
     for (let x = r.x0 + 2.5; x < r.x1; x += 5) {
       for (let z = r.z0 + 2.5; z < r.z1; z += 4.5) glow.add(G.box, 0xfffbea, { x, y: CEILING - 0.01, z }, {}, { x: 1.6, y: 0.02, z: 1.6 });
     }
@@ -310,29 +320,111 @@ function entrance(b: Batch, glow: Batch): void {
   b.add(G.box, 0x6a4a3a, { x: c.x, y: 0.01, z: c.z - 1.4 }, {}, { x: half * 2 - 0.4, y: 0.02, z: 1.4 });
 }
 
-/** The stairs up, at the end of the last corridor: they climb south into the ceiling, roped off. */
-function stairs(b: Batch): void {
-  const x = RING.x0 + RING.width / 2;
-  const width = RING.width;
-  const steps = (47 - STAIRS_Z) * 2;
-  for (let k = 0; k < steps; k++) {
-    const h = (k + 1) * (CEILING / steps) * 1.1;
-    b.add(G.box, C.step, { x, y: h / 2, z: STAIRS_Z + 0.25 + k * 0.5 }, {}, { x: width, y: h, z: 0.5 });
-    b.add(G.box, C.nosing, { x, y: h - 0.02, z: STAIRS_Z + k * 0.5 + 0.02 }, {}, { x: width, y: 0.04, z: 0.06 });
+/**
+ * The cafeteria: red and cream tiles, long tables with benches, a serving
+ * counter with a sneeze guard, and the chef's kitchen behind it. Its doorway
+ * has a pair of swing doors, propped open.
+ */
+function cafeteria(b: Batch, glow: Batch): void {
+  // Tables, each a long top on legs, with a bench either side.
+  for (const z of new Set(TABLES.map((t) => t.z))) {
+    const row = TABLES.filter((t) => t.z === z);
+    const x0 = Math.min(...row.map((t) => t.x));
+    const x1 = Math.max(...row.map((t) => t.x)) + 1;
+    const cx = (x0 + x1) / 2;
+    const len = x1 - x0;
+    b.add(G.box, 0xf2f0ea, { x: cx, y: 0.72, z: z + 0.5 }, {}, { x: len, y: 0.06, z: 0.9 });
+    for (const lx of [x0 + 0.3, x1 - 0.3]) b.add(G.box, C.steel, { x: lx, y: 0.36, z: z + 0.5 }, {}, { x: 0.08, y: 0.72, z: 0.7 });
+    for (const side of [-1, 1]) {
+      b.add(G.box, PART_COLOURS[3]!, { x: cx, y: 0.42, z: z + 0.5 + side * 0.75 }, {}, { x: len - 0.2, y: 0.06, z: 0.3 });
+      for (const lx of [x0 + 0.4, x1 - 0.4]) b.add(G.box, C.steel, { x: lx, y: 0.2, z: z + 0.5 + side * 0.75 }, {}, { x: 0.06, y: 0.4, z: 0.06 });
+    }
+    // Trays and cups left at lunch.
+    for (let k = 0; k < len - 1; k += 2) {
+      b.add(G.box, [0xd8382c, 0x2f6fb5, 0xf2c230, 0x3f9a3a][(k + z) % 4]!, { x: x0 + 0.8 + k, y: 0.76, z: z + 0.5 + ((k / 2) % 2 ? 0.2 : -0.2) }, {}, { x: 0.5, y: 0.02, z: 0.36 });
+    }
   }
-  const rise = CEILING * 1.1;
-  const len = steps * 0.5;
+
+  // The serving counter, steel-fronted, with a glass guard and trays of lunch.
+  const cz = COUNTER[0]!.z + 0.5;
+  const cx0 = Math.min(...COUNTER.map((c) => c.x));
+  const cx1 = Math.max(...COUNTER.map((c) => c.x)) + 1;
+  const ccx = (cx0 + cx1) / 2;
+  const clen = cx1 - cx0;
+  b.add(G.box, C.chrome, { x: ccx, y: 0.45, z: cz }, {}, { x: clen, y: 0.9, z: 0.96 });
+  b.add(G.box, 0x9aa0aa, { x: ccx, y: 0.93, z: cz }, {}, { x: clen + 0.04, y: 0.06, z: 1 });
+  glow.add(G.box, 0xd8eef8, { x: ccx, y: 1.3, z: cz - 0.25 }, { x: -0.25 }, { x: clen - 0.2, y: 0.5, z: 0.02 });
+  const foods = [0xe8c040, 0x7ab84a, 0xd86a3a, 0xf4e8c8, 0x8a5a32];
+  for (let k = 0; k < clen - 1; k++) {
+    b.add(G.box, 0xe0e4ea, { x: cx0 + 1 + k, y: 0.98, z: cz + 0.1 }, {}, { x: 0.8, y: 0.06, z: 0.5 });
+    b.add(G.box, foods[k % foods.length]!, { x: cx0 + 1 + k, y: 1.02, z: cz + 0.1 }, {}, { x: 0.7, y: 0.04, z: 0.4 });
+  }
+
+  // The kitchen: a range along the back wall, with pots on, and a worktop in the middle.
+  const sz = STOVE[0]!.z + 0.5;
+  const sx0 = Math.min(...STOVE.map((c) => c.x));
+  const sx1 = Math.max(...STOVE.map((c) => c.x)) + 1;
+  b.add(G.box, 0x4a4e56, { x: (sx0 + sx1) / 2, y: 0.45, z: sz }, {}, { x: sx1 - sx0, y: 0.9, z: 0.96 });
+  b.add(G.box, 0x2a2c32, { x: (sx0 + sx1) / 2, y: 0.92, z: sz }, {}, { x: sx1 - sx0, y: 0.04, z: 0.96 });
+  b.add(G.box, C.chrome, { x: (sx0 + sx1) / 2, y: 2.6, z: sz + 0.1 }, {}, { x: sx1 - sx0, y: 0.5, z: 0.8 });
+  for (let x = sx0 + 1; x < sx1; x += 2) {
+    glow.add(G.cyl, 0xff6a2a, { x, y: 0.95, z: sz }, {}, { x: 0.28, y: 0.01, z: 0.28 });
+    b.add(G.cyl, C.chrome, { x, y: 1.15, z: sz }, {}, { x: 0.3, y: 0.4, z: 0.3 });
+    b.add(G.cyl, 0xf4e8a0, { x, y: 1.36, z: sz }, {}, { x: 0.27, y: 0.02, z: 0.27 });
+  }
+  const wz = WORKTOP[0]!.z + 0.5;
+  const wx0 = Math.min(...WORKTOP.map((c) => c.x));
+  const wx1 = Math.max(...WORKTOP.map((c) => c.x)) + 1;
+  b.add(G.box, C.chrome, { x: (wx0 + wx1) / 2, y: 0.45, z: wz }, {}, { x: wx1 - wx0, y: 0.9, z: 0.96 });
+  b.add(G.box, 0xd8b888, { x: (wx0 + wx1) / 2, y: 0.93, z: wz }, {}, { x: wx1 - wx0, y: 0.06, z: 0.96 });
+  // Pans hanging on the kitchen wall.
+  for (let k = 0; k < 4; k++) {
+    b.add(G.cyl, 0x3a3a42, { x: CAFE.x0 + 0.06, y: 2 - (k % 2) * 0.15, z: 56.5 + k * 0.9 }, { z: Math.PI / 2 }, { x: 0.25, y: 0.04, z: 0.25 });
+  }
+
+  // Swing doors, propped open flat against the wall inside.
+  const dc = centreOf(CAFE.door);
+  const paint = PART_COLOURS[3]!;
   for (const s of [-1, 1]) {
-    b.add(G.box, 0x8a5a32, { x: x + s * (width / 2 - 0.15), y: rise / 2 + 0.9, z: STAIRS_Z + len / 2 }, { x: -Math.atan2(rise, len) }, { x: 0.08, y: 0.08, z: Math.hypot(len, rise) });
-    const px = x + s * (width / 2 - 0.4);
-    b.add(G.cyl, C.brass, { x: px, y: 0.5, z: STAIRS_Z - 0.4 }, {}, { x: 0.05, y: 1, z: 0.05 });
-    b.add(G.cyl, C.brass, { x: px, y: 0.02, z: STAIRS_Z - 0.4 }, {}, { x: 0.18, y: 0.04, z: 0.18 });
+    b.add(G.box, paint, { x: dc.x + 0.06, y: 1.25, z: dc.z + s * 0.94 }, {}, { x: 1.06, y: 2.5, z: 0.12 });
+    b.add(G.box, paint, { x: CAFE.x1 + 0.94, y: 1.3, z: dc.z + s * 1.45 }, {}, { x: 0.06, y: 1.9, z: 0.9 });
+    glow.add(G.cyl, 0xcfe6f2, { x: CAFE.x1 + 0.9, y: 1.75, z: dc.z + s * 1.45 }, { z: Math.PI / 2 }, { x: 0.18, y: 0.02, z: 0.18 });
   }
-  for (let k = 0; k < 8; k++) {
-    const t = (k + 0.5) / 8;
-    const sag = Math.sin(t * Math.PI) * 0.18;
-    b.add(G.cyl, C.rope, { x: x - (width / 2 - 0.4) + t * (width - 0.8), y: 0.95 - sag, z: STAIRS_Z - 0.4 }, { z: Math.PI / 2 }, { x: 0.035, y: (width - 0.8) / 8 + 0.04, z: 0.035 });
+  b.add(G.box, paint, { x: dc.x, y: 2.56, z: dc.z }, {}, { x: 1.06, y: 0.12, z: 2 });
+  b.add(G.box, C.wall, { x: dc.x, y: (2.62 + CEILING) / 2, z: dc.z }, {}, { x: 1, y: CEILING - 2.62, z: 2 });
+
+  // Big windows along the outside wall.
+  for (let z = CAFE.z0 + 2; z < COUNTER[0]!.z - 1; z += 3) {
+    b.add(G.box, C.trim, { x: CAFE.x0 + 0.02, y: 1.95, z }, {}, { x: 0.04, y: 1.7, z: 2 });
+    glow.add(G.box, 0xbfe4f8, { x: CAFE.x0 + 0.045, y: 1.95, z }, {}, { x: 0.02, y: 1.5, z: 1.8 });
   }
+}
+
+/** The chef's tray of cookies, on the worktop. */
+function cookieTray(root: THREE.Group): THREE.Object3D[] {
+  const tray = new THREE.Mesh(G.box, new THREE.MeshToonMaterial({ color: 0x9aa0aa }));
+  tray.scale.set(0.8, 0.03, 0.5);
+  tray.position.set(COOKIES.x, 0.975, COOKIES.z + 0.5);
+  root.add(tray);
+  const dough = new THREE.MeshToonMaterial({ color: 0xd89a4a });
+  const chip = new THREE.MeshToonMaterial({ color: 0x3a2214 });
+  const out: THREE.Object3D[] = [];
+  for (let k = 0; k < 6; k++) {
+    const c = new THREE.Group();
+    const disc = new THREE.Mesh(G.cyl, dough);
+    disc.scale.set(0.1, 0.025, 0.1);
+    c.add(disc);
+    for (let d = 0; d < 3; d++) {
+      const bit = new THREE.Mesh(G.box, chip);
+      bit.scale.setScalar(0.025);
+      bit.position.set(Math.cos(d * 2.1 + k) * 0.05, 0.015, Math.sin(d * 2.1 + k) * 0.05);
+      c.add(bit);
+    }
+    c.position.set(COOKIES.x - 0.25 + (k % 3) * 0.25, 1.005, COOKIES.z + 0.38 + Math.floor(k / 3) * 0.24);
+    root.add(c);
+    out.push(c);
+  }
+  return out;
 }
 
 /** A double door across the corridor, painted in its part's colour, with a padlock until it's unlocked. */

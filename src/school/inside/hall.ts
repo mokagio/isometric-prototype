@@ -27,6 +27,8 @@ export interface Hall {
   step: Step;
   /** The ids of the bonus pages picked up so far. */
   found: number[];
+  /** Cookies got out of the cafeteria past the chef. */
+  cookies: number;
 }
 
 export type HallEvent = "makeMud" | "spotted" | "talkSam" | "takeKey" | "openLocker" | "give";
@@ -41,7 +43,7 @@ const NEXT: Record<HallEvent, [Step, Step]> = {
 };
 
 export function freshHall(): Hall {
-  return { step: "mud", found: [] };
+  return { step: "mud", found: [], cookies: 0 };
 }
 
 /** Whether the janitor is after you yet. */
@@ -53,6 +55,11 @@ export function angry(h: Hall): boolean {
 export function advanceHall(h: Hall, e: HallEvent): Hall {
   const [from, to] = NEXT[e];
   return h.step === from ? { ...h, step: to } : h;
+}
+
+/** One more cookie got past the chef. */
+export function bankCookie(h: Hall): Hall {
+  return { ...h, cookies: h.cookies + 1 };
 }
 
 /** Pick up a bonus page; they only turn up once the chase is on. */
@@ -127,7 +134,8 @@ export function decodeHall(raw: string | null, pages: number): Hall {
     // Shoes don't stay muddy between visits.
     if (step === "track") step = "mud";
     const found = Array.isArray(d.found) ? [...new Set(d.found.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < pages))] : [];
-    return { step, found };
+    const cookies = Number.isInteger(d.cookies) && d.cookies! > 0 ? d.cookies! : 0;
+    return { step, found, cookies };
   } catch {
     return freshHall();
   }

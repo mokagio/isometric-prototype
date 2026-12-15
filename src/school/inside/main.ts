@@ -11,10 +11,12 @@ import { nameTag } from "../nameTag";
 import { DEFAULT_LOOK, kidBuild, SHIRTS, SKINS, HAIRS, type Look } from "../look";
 import { loadSave, storeSave } from "../save";
 import { buildSchool, CEILING } from "./building";
-import { cameraFits, canSee, centreOf, FRIEND_SPOT, FRONT_DOOR, inCorridor, JANITOR_START, KEY_SPOT, makeFloor, MUD_SPOT, MY_LOCKER, pagePlaces, PAGES, partAt, pushOut, RING, START, STAIRS_Z, TEACHERS } from "./floor";
+import { CHEF_CAUGHT, CHEF_COOKIE, CHEF_GRUMBLE, CHEF_KITCHEN, CHEF_OUT, CHEF_SPEED, makeChef, updateChef } from "./chef";
+import { CAFE_OUT, cameraFits, canSee, centreOf, COOKIES, FRIEND_SPOT, FRONT_DOOR, inCafe, inCorridor, inKitchen, JANITOR_START, KEY_SPOT, makeFloor, MUD_SPOT, MY_LOCKER, pagePlaces, PAGES, partAt, pushOut, RING, START, TEACHERS } from "./floor";
 import {
   advanceHall,
   angry,
+  bankCookie,
   FRIEND,
   friendLines,
   goalText,
@@ -201,6 +203,55 @@ const wetSign = new THREE.Group();
 const wetPatch = new THREE.Mesh(new THREE.CircleGeometry(1.4, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xbfe0f0, transparent: true, opacity: 0.35, depthWrite: false }));
 scene.add(wetPatch);
 
+/** The chef: whites, a tall hat, a red face, a moustache, and a rolling pin. */
+const chefFig = person(
+  {
+    ...GROWN_UP,
+    skin: 0xf0a088,
+    hair: 0x2a1c12,
+    hairStyle: "short",
+    beard: 0x2a1c12,
+    tunic: 0xfaf8f2,
+    bulk: 1.4,
+    uniform: { legs: 0x3a3a42, long: true, socks: 0x2a2a30, shirt: 0xfaf8f2, tie: 0xd8382c },
+  },
+  1.04,
+  1.08,
+);
+{
+  const white = toon(0xffffff);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.16, 16), white);
+  band.position.y = 0.24;
+  const puff = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 10), white);
+  puff.position.y = 0.42;
+  puff.scale.set(1, 0.75, 1);
+  chefFig.head.add(band, puff);
+  chefFig.mats.push(white);
+  for (const m of chefFig.hairline) m.visible = false;
+  // Cross eyebrows, slanting down to the middle.
+  const brow = toon(0x2a1c12);
+  for (const s of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.02), brow);
+    b.position.set(s * 0.065, 0.2, 0.185);
+    b.rotation.z = s * 0.45;
+    chefFig.head.add(b);
+  }
+}
+const rollingPin = new THREE.Group();
+{
+  const wood = toon(0xd8b07a);
+  const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 12), wood);
+  roller.position.y = 0.55;
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.8, 8), toon(0xa0703a));
+  handle.position.y = 0.55;
+  rollingPin.add(roller, handle);
+  chefFig.sword.add(rollingPin);
+}
+const chefShadow = blob(0.7);
+const chef = makeChef();
+let steam = 0;
+let grumbled = false;
+
 /** Ordinary kids at break, wandering the corridors, a few to each part of the square. */
 interface Kid {
   fig: Figure;
@@ -299,7 +350,7 @@ let lockerOpen = 0;
 // ---------------------------------------------------------------------------
 // The hero, the pages and the homework
 
-const hero = { x: START.x, z: START.z, y: 0, vy: 0, vx: 0, vz: 0, yaw: START.yaw, hurt: 0, muddy: false };
+const hero = { x: START.x, z: START.z, y: 0, vy: 0, vx: 0, vz: 0, yaw: START.yaw, hurt: 0, muddy: false, cookie: false };
 let look: Look = save.look ?? DEFAULT_LOOK;
 let heroFig = person(kidBuild(look), KID);
 const heroShadow = blob(0.5);
@@ -337,11 +388,28 @@ const pageMeshes = PAGE_LIST.map((p) => {
   return { g, sheet };
 });
 
-/** Whatever's in hand rides in the hero's fist: Sam's key, or your homework. */
+function cookieModel(): THREE.Group {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 14), toon(0xd89a4a));
+  disc.rotation.x = Math.PI / 2;
+  g.add(disc);
+  for (let d = 0; d < 4; d++) {
+    const bit = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.04), toon(0x3a2214));
+    bit.position.set(Math.cos(d * 1.7) * 0.06, Math.sin(d * 1.7) * 0.06, 0);
+    g.add(bit);
+  }
+  return g;
+}
+
+/** Whatever's in hand rides in the hero's fist: a stolen cookie, Sam's key, or your homework. */
 const inHand = new THREE.Group();
 function refreshHand(): void {
   inHand.clear();
-  if (hall.step === "give") {
+  if (hero.cookie) {
+    const c = cookieModel();
+    c.position.y = 0.1;
+    inHand.add(c);
+  } else if (hall.step === "give") {
     const folder = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.04), toon(0x2f6fb5));
     const sheet = pageModel();
     sheet.position.z = 0.03;
@@ -438,6 +506,22 @@ function caught(): void {
   camYaw = START.yaw;
   hero.hurt = 1.2;
   hero.muddy = false;
+  hero.cookie = false;
+  refreshHand();
+}
+
+function thrownOut(): void {
+  hud.say("Chef", CHEF_CAUGHT);
+  hud.banner("Caught!", "The chef took his cookie back and threw you out", 2.6);
+  hero.x = CAFE_OUT.x;
+  hero.z = CAFE_OUT.z;
+  hero.yaw = CAFE_OUT.yaw;
+  hero.vy = 0;
+  hero.y = 0;
+  camYaw = CAFE_OUT.yaw;
+  hero.hurt = 1.2;
+  hero.cookie = false;
+  refreshHand();
 }
 
 function interaction(): { label: string; act: () => void } | null {
@@ -493,8 +577,15 @@ function interaction(): { label: string; act: () => void } | null {
       },
     };
   }
-  if (partAt(hero.x, hero.z) === 3 && hero.z > STAIRS_Z - 2.4) {
-    return { label: "Go upstairs", act: () => hud.banner("Coming soon!", "The stairs are locked — upstairs is the next part", 3) };
+  if (!hero.cookie && inKitchen(hero.x, hero.z) && near(COOKIES.x, COOKIES.z, 1.4)) {
+    return {
+      label: "Grab a cookie",
+      act: () => {
+        hero.cookie = true;
+        refreshHand();
+        hud.say("You", ["Ooh, still warm... now get out before he turns round!"]);
+      },
+    };
   }
   const door = centreOf(FRONT_DOOR);
   if (near(door.x, door.z, 2.4)) return { label: "Go back outside", act: () => (location.href = "school.html") };
@@ -617,6 +708,31 @@ function update(dt: number): void {
     else if (e === "caught") caught();
   }
 
+  // The chef, in his cafeteria. A cookie got out of the door is yours.
+  if (hero.cookie && !inCafe(hero.x, hero.z)) {
+    hero.cookie = false;
+    hall = bankCookie(hall);
+    storeHall(hall);
+    refreshHand();
+    burst(hero.x, 1, hero.z, 0xd89a4a, 14, 3);
+    hud.banner("A cookie!", `🍪 ${hall.cookies} got past the chef`, 2.4);
+  }
+  const inDining = inCafe(hero.x, hero.z) && !inKitchen(hero.x, hero.z);
+  if (inDining && !hero.cookie && !grumbled && chef.state !== "chase" && chef.state !== "alert") {
+    grumbled = true;
+    hud.say("Chef", [CHEF_GRUMBLE[Math.floor(Math.random() * CHEF_GRUMBLE.length)]!]);
+  } else if (!inCafe(hero.x, hero.z)) grumbled = false;
+  for (const e of updateChef(chef, hero.hurt > 0 ? 0 : dt, floor, { x: hero.x, z: hero.z, cookie: hero.cookie }, Math.random)) {
+    if (e === "spotKitchen") {
+      hud.say("Chef", CHEF_KITCHEN);
+      hud.banner("Run!", "The chef's after you!", 2);
+    } else if (e === "spotCookie") {
+      hud.say("Chef", CHEF_COOKIE);
+      hud.banner("Run!", "Get the cookie out of the door!", 2);
+    } else if (e === "caught") thrownOut();
+    else if (e === "out") hud.say("Chef", CHEF_OUT);
+  }
+
   // Kids wander about at break, and step out of your way.
   for (const k of kids) {
     wander(k.walk, dt, floor, Math.random, k.speed, [1, 5]);
@@ -695,10 +811,48 @@ function draw(dt: number): void {
     wetPatch.position.set(janitor.x, 0.008, janitor.z);
   }
 
+  // The chef: stirring with his back turned, glaring with his fists on his hips, the rolling pin up when he runs.
+  chefFig.root.position.set(chef.x, 0, chef.z);
+  chefFig.root.rotation.y = chef.yaw;
+  const furious = chef.state === "chase" || chef.state === "alert";
+  poseFigure(chefFig, dt, { speed: chef.moving ? CHEF_SPEED : 0, raise: furious ? 0.9 : 0 });
+  if (chef.state === "stir") {
+    const stir = clock * 5;
+    chefFig.armR.rotation.set(-0.9 + Math.sin(stir) * 0.15, 0, Math.cos(stir) * 0.2);
+    chefFig.elbowR.rotation.x = -0.6;
+    chefFig.armL.rotation.set(-0.5, 0, 0.1);
+    chefFig.elbowL.rotation.x = -0.5;
+    rollingPin.visible = false;
+  } else if (chef.state === "glare" || chef.state === "home") {
+    if (!chef.moving) {
+      for (const [arm, elbow, s] of [
+        [chefFig.armL, chefFig.elbowL, 1],
+        [chefFig.armR, chefFig.elbowR, -1],
+      ] as const) {
+        arm.rotation.set(0.2, 0, s * 0.9);
+        elbow.rotation.x = -1.6;
+      }
+    }
+    rollingPin.visible = true;
+    rollingPin.rotation.set(0, 0, 0);
+  } else {
+    rollingPin.visible = true;
+    rollingPin.rotation.set(0, 0, Math.sin(clock * 14) * 0.3);
+  }
+  flash(chefFig, furious ? 0.25 + 0.15 * Math.sin(clock * 20) : 0, 0xff3a1a);
+  chefShadow.position.set(chef.x, 0.02, chef.z);
+  // Steam out of his ears when he's furious.
+  steam -= dt;
+  if (furious && steam <= 0) {
+    steam = 0.18;
+    burst(chef.x, 2.2, chef.z, 0xeeeeee, 2, 1.5);
+  }
+
   for (const t of teachers) {
     t.fig.root.rotation.y = t.yaw;
     poseFigure(t.fig, dt, {});
   }
+  building.cookies.forEach((c, i) => (c.visible = !(hero.cookie && i === building.cookies.length - 1)));
   for (const k of kids) {
     k.fig.root.position.set(k.walk.x, 0, k.walk.z);
     k.fig.root.rotation.y = k.walk.yaw;
@@ -724,7 +878,9 @@ function draw(dt: number): void {
   hud.setSorry(null);
   const pages = angry(hall) ? `📄 ${hall.found.length}/${PAGES}` : null;
   const held = hall.step === "locker" ? " · 🔑 Sam's key" : hall.step === "give" ? " · 📘 homework" : "";
-  hud.setCarry(hero.muddy && !angry(hall) ? "🟤 muddy shoes" : pages ? pages + held : null);
+  const carry = hero.muddy && !angry(hall) ? "🟤 muddy shoes" : pages ? pages + held : null;
+  const cookies = hall.cookies ? `🍪 ${hall.cookies}` : null;
+  hud.setCarry(carry && cookies ? `${carry} · ${cookies}` : (carry ?? cookies));
 
   // The camera: behind the hero, pulled in rather than through a wall.
   if (creating) {
@@ -758,13 +914,17 @@ function draw(dt: number): void {
 if (import.meta.env.DEV) {
   Object.assign(window, {
     inside: {
-      state: () => ({ hall, hero, janitor: { x: janitor.x, z: janitor.z, state: janitor.state }, pages: PAGE_LIST, part: partAt(hero.x, hero.z) }),
+      state: () => ({ hall, hero, janitor: { x: janitor.x, z: janitor.z, state: janitor.state }, chef: { x: chef.x, z: chef.z, state: chef.state, yaw: chef.yaw }, pages: PAGE_LIST, part: partAt(hero.x, hero.z) }),
       teleport(x: number, z: number, yaw = hero.yaw) {
         hero.x = x;
         hero.z = z;
         hero.yaw = yaw;
         camYaw = yaw;
         camera.position.set(x - Math.sin(yaw) * 3, 2.5, z - Math.cos(yaw) * 3);
+      },
+      chefState(state: typeof chef.state) {
+        chef.state = state;
+        chef.t = 0;
       },
       janitorTo(x: number, z: number) {
         janitor.x = x;
