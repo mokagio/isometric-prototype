@@ -19,4 +19,5 @@ export const GAMES: GameEntry[] = [
   { name: "Carrot Thief", href: "bunny.html" },
   { name: "Special Delivery", href: "mail.html" },
   { name: "Midnight Munchies", href: "munch.html" },
+  { name: "Block Tribes", href: "tribes.html" },
 ];

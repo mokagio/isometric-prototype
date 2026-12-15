@@ -1,0 +1,107 @@
+/* Block Tribes' own pieces; the rest is Red vs Blue's `army.css`. */
+.bt-corner { gap: 4px; }
+.bt-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bt-stock span,
+.bt-army,
+.bt-hearts {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--ar-panel);
+  color: var(--ar-paper);
+  font: 800 15px var(--ar-font);
+  width: max-content;
+}
+.bt-hearts { font-size: 13px; letter-spacing: -1px; }
+
+.bt-pointer {
+  position: fixed;
+  top: calc(var(--ww-inset-top) + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ar-panel);
+  color: var(--ar-paper);
+  font: 800 14px var(--ar-font);
+  pointer-events: none;
+}
+.bt-arrow { display: inline-block; font-size: 20px; text-shadow: 0 0 2px #fff; }
+.bt-hint {
+  position: fixed;
+  top: calc(var(--ww-inset-top) + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(90vw, 520px);
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(244, 241, 230, 0.92);
+  color: var(--ar-ink);
+  font: 700 14px var(--ar-font);
+  text-align: center;
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .bt-corner { max-width: calc(100vw - var(--ww-inset-left) - 96px); }
+  .bt-stock span, .bt-army { padding: 3px 7px; font-size: 13px; }
+  .bt-hearts { font-size: 11px; }
+  .bt-pointer { top: calc(var(--ww-inset-top) + 118px); font-size: 13px; }
+  .bt-hint { top: calc(var(--ww-inset-top) + 154px); font-size: 13px; }
+}
+/* Build sits in the bottom-left corner on a phone, clear of the act button and the orders. */
+@media (pointer: coarse) {
+  .ar-swap { right: auto; left: var(--ww-inset-left); bottom: var(--ww-inset-bottom); z-index: 2; }
+  .ar-act { bottom: calc(var(--ww-inset-bottom) + 64px); }
+}
+
+.bt-title { color: var(--ar-blue) !important; }
+.bt-title span { color: var(--ar-red); font-size: 1em; }
+.bt-mode {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 3px solid var(--ar-ink);
+  box-shadow: 0 4px 0 var(--ar-ink);
+  color: var(--ar-paper);
+}
+.bt-mode-survival { background: linear-gradient(160deg, #3f8a3a, #26502a); }
+.bt-mode-creative { background: linear-gradient(160deg, #4a7ac0, #2a4a7a); }
+.bt-mode b { font: 900 22px var(--ar-font); }
+.bt-mode span { font: 600 14px var(--ar-font); opacity: 0.9; }
+.bt-mode .ar-go { margin-top: 10px; font-size: 18px; padding: 8px; }
+.bt-mode .ar-back { margin-top: 6px; }
+
+.bt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.bt-pick {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  align-items: center;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 3px solid var(--ar-ink);
+  background: #fffaf0;
+  box-shadow: 0 3px 0 var(--ar-ink);
+  color: var(--ar-ink);
+  font-family: var(--ar-font);
+  cursor: pointer;
+}
+.bt-pick:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ar-ink); }
+.bt-pick i { grid-row: span 3; font-style: normal; font-size: 30px; }
+.bt-pick b { font: 900 16px var(--ar-font); }
+.bt-pick em { font: 800 13px var(--ar-font); font-style: normal; color: #6a4a1a; }
+.bt-pick span { grid-column: 1 / -1; margin-top: 4px; font: 600 12px var(--ar-font); color: #4a4a44; }
+.bt-pick.is-poor { opacity: 0.5; cursor: not-allowed; }

@@ -38,6 +38,7 @@ export default defineConfig({
         bunny: resolve(import.meta.dirname, "bunny.html"),
         mail: resolve(import.meta.dirname, "mail.html"),
         munch: resolve(import.meta.dirname, "munch.html"),
+        tribes: resolve(import.meta.dirname, "tribes.html"),
         editor: resolve(import.meta.dirname, "editor.html"),
         dungeonEditor: resolve(import.meta.dirname, "dungeonEditor.html"),
         woodsEditor: resolve(import.meta.dirname, "woodsEditor.html"),
